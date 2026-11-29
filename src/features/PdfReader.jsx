@@ -38,6 +38,7 @@ import { buildNotesMarkdown, downloadTextFile } from "./pdf-reader/notesExport.j
 import { NoteEditorModal, NotesPanel, ShortcutsModal, StatsModal } from "./pdf-reader/panels.jsx";
 import { useOverlayBackClose } from "../hooks/useOverlayBackClose.js";
 import PdfDeckTab, { usePdfDeck } from "./pdf-reader/PdfDeckTab.jsx";
+import PopCard from "./pdf-reader/PopCard.jsx";
 import { usePageTutor } from "./pdf-reader/page-tutor/usePageTutor.js";
 import LessonPanel from "./pdf-reader/page-tutor/LessonPanel.jsx";
 import LectureBar from "./pdf-reader/page-tutor/LectureBar.jsx";
@@ -2597,6 +2598,40 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     }
   };
 
+  // Page-level quiz — the selection-quiz mcq batch pipeline, scoped to the
+  // whole page's text (or its rendered image when the page is scanned).
+  const quizAboutPage = async (page) => {
+    if (chatLoading) return;
+    const pg = Math.max(1, Math.min(numPages || page, page));
+    setPageHoldPop(null);
+    setChatMessages((prev) => [...prev, { role: "user", content: `❓ Quiz me on page ${pg}`, page: pg }]);
+    setStudyToolsOpen(false);
+    closeAllMobileOverlays();
+    setChatOpen(true);
+    setChatLoading(true);
+    setChatError(null);
+    chatNearBottomRef.current = true;
+    let pageText = "";
+    try { pageText = await getPageText(pg); } catch {}
+    let pageImage = null;
+    if (!pageText) { try { pageImage = await renderPageImage(pg); } catch {} }
+    const material = pageImage
+      ? `[Page ${pg} is attached as an image — it's a scanned page with no text layer, so read it visually and quiz from the image.]`
+      : `Page ${pg} text:\n"""${(pageText || "").slice(0, 2500)}"""`;
+    const prompt = `Quiz the student on page ${pg} of their PDF.
+
+IMPORTANT: answer with a one-line lead-in PLUS 3–5 separate \`\`\`mcq quiz blocks in THIS ONE reply — override the one-question-per-reply rule; do not drip them out one at a time.
+
+${material}`;
+    try {
+      await streamChatAnswer(`${TUTOR_SYSTEM}\n\n---\n\n${prompt}`, pageImage, trimHistory(chatMessages, pg), { page: pg });
+    } catch (err) {
+      if (!err.stoppedByUser) setChatError(err.message || "Something went wrong reaching the AI.");
+    } finally {
+      setChatLoading(false);
+    }
+  };
+
   const speakSelection = () => {
     const sel = pendingSelRef.current;
     if (!sel || !window.speechSynthesis) return;
@@ -3284,7 +3319,7 @@ Passage:
     haptics.light();
     setSelPop(null);
     setPageHoldPop({
-      x: Math.max(70, Math.min(window.innerWidth - 70, x)),
+      x: Math.max(140, Math.min(window.innerWidth - 140, x)),
       y: Math.max(90, Math.min(window.innerHeight - 90, y)),
       page,
     });
@@ -4044,6 +4079,9 @@ Passage:
   const todayLine = todayStats && todayStats.sec >= 30
     ? ` · today ${todayStats.pages.length}p ${Math.round(todayStats.sec / 60)}m`
     : "";
+  // Page-hold menu placement: above the finger by default, flipped below when
+  // pressed in the top third of the screen so it never clips off the top edge.
+  const holdFlip = pageHoldPop ? pageHoldPop.y < window.innerHeight * 0.35 : false;
 
   const reader = (
     <div style={s.container}>
@@ -4066,6 +4104,10 @@ Passage:
         @keyframes sc-pt-eq { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
         @keyframes sc-shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
         @keyframes sc-card-enter { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+        @keyframes sc-pop-in { from { scale: 0.55; opacity: 0; } to { scale: 1; opacity: 1; } }
+        .sc-pop-row { transition: background 0.12s ease; }
+        .sc-pop-row:hover { background: var(--app-tint-med); }
+        .sc-pop-row:active { transform: scale(0.98); }
         @keyframes sc-ring-fill { from { stroke-dashoffset: var(--ring-circ, 283); } to { stroke-dashoffset: var(--ring-offset, 0); } }
         .sc-fade-in-up { animation: sc-fade-in-up 0.35s cubic-bezier(0.4,0,0.2,1) forwards; }
         .sc-toolbar-btns button { transition: transform .12s ease, filter .15s ease; }
@@ -5019,17 +5061,13 @@ Passage:
 
       {/* ── Text selection popover ── */}
       {selPop && tool === "none" && (
-        <div
+        <PopCard
+          T={T}
+          origin={selPop.above ? "bottom center" : "top center"}
           style={{
-            position: "fixed",
             left: selPop.x,
             ...(selPop.above ? { bottom: window.innerHeight - selPop.y } : { top: selPop.y }),
             transform: "translateX(-50%)",
-            zIndex: 300,
-            background: T.toolbar,
-            border: `1px solid ${T.border}`,
-            borderRadius: 12,
-            boxShadow: `0 10px 32px ${T.shadow}`,
             padding: "6px 8px",
             display: "flex",
             alignItems: "center",
@@ -5037,8 +5075,6 @@ Passage:
             maxWidth: "94vw",
             flexWrap: "wrap",
           }}
-          onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={(e) => e.stopPropagation()}
         >
           {HIGHLIGHT_COLORS.map((c) => (
             <button
@@ -5060,75 +5096,101 @@ Passage:
           <button style={s.selPopBtn} onClick={shareSelection} disabled={shareBusy} title="Share this highlight with everyone reading this PDF">📤 Share</button>
           <button style={s.selPopBtn} onClick={copySelection}>📋 Copy</button>
           <button style={s.selPopBtn} onClick={speakSelection} title="Read aloud" aria-label="Read aloud">🔊</button>
-        </div>
+        </PopCard>
       )}
 
       {/* ── Page-hold / right-click action menu ── */}
       {pageHoldPop && tool === "none" && (
-        <div
+        <PopCard
+          T={T}
+          origin={holdFlip ? "top center" : "bottom center"}
           style={{
-            position: "fixed",
             left: pageHoldPop.x,
-            top: pageHoldPop.y,
-            transform: "translate(-50%, -100%)",
-            zIndex: 300,
-            background: T.toolbar,
-            border: `1px solid ${T.border}`,
-            borderRadius: 14,
-            boxShadow: `0 10px 32px ${T.shadow}`,
-            padding: "10px 12px",
+            top: holdFlip ? pageHoldPop.y + 14 : pageHoldPop.y - 10,
+            transform: holdFlip ? "translateX(-50%)" : "translate(-50%, -100%)",
+            padding: "8px",
             display: "flex",
             flexDirection: "column",
-            gap: 6,
-            minWidth: 190,
+            gap: 2,
+            width: 252,
+            maxWidth: "88vw",
           }}
-          onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={(e) => e.stopPropagation()}
-          onTouchStart={(e) => e.stopPropagation()}
         >
-          <div style={{ fontSize: 10, fontWeight: 800, color: T.muted, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "inherit" }}>
+          <div style={{ fontSize: 10, fontWeight: 800, color: T.muted, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "inherit", padding: "2px 8px 6px" }}>
             Page {pageHoldPop.page}
           </div>
-          <button
-            style={s.selPopBtn}
-            onClick={() => askAboutPage(pageHoldPop.page)}
-            disabled={chatLoading}
-          >✨ Ask Scholar to explain</button>
-          <button
-            style={s.selPopBtn}
-            onClick={() => {
-              const pg = pageHoldPop.page;
-              setPageHoldPop(null);
-              openStudyTools();
-              setStudyTab("tools");
-              setStudyView("lesson");
-              if (pg !== currentPage) goToPage(pg);
-              pageTutor.explain(pg);
-            }}
-          >📚 Page Tutor lesson</button>
-        </div>
+          {[
+            {
+              icon: "✨", tint: "rgba(245,166,35,0.16)",
+              title: "Ask Scholar to explain", sub: "Instant answer in chat",
+              disabled: chatLoading,
+              act: () => askAboutPage(pageHoldPop.page),
+            },
+            {
+              icon: "📚", tint: "rgba(79,142,247,0.16)",
+              title: "Teach me this page", sub: "Audio lesson, key points & quiz",
+              disabled: false,
+              act: () => {
+                const pg = pageHoldPop.page;
+                setPageHoldPop(null);
+                openStudyTools();
+                setStudyTab("tools");
+                setStudyView("lesson");
+                if (pg !== currentPage) goToPage(pg);
+                pageTutor.explain(pg);
+              },
+            },
+            {
+              icon: "❓", tint: "rgba(61,214,140,0.16)",
+              title: "Quiz me on this page", sub: "Test what you remember",
+              disabled: chatLoading,
+              act: () => quizAboutPage(pageHoldPop.page),
+            },
+          ].map((r) => (
+            <button
+              key={r.title}
+              className="sc-pop-row"
+              disabled={r.disabled}
+              onClick={r.act}
+              style={{
+                display: "flex", alignItems: "center", gap: 10, width: "100%",
+                padding: "9px 8px", borderRadius: 10, border: "none",
+                background: "transparent", cursor: r.disabled ? "default" : "pointer",
+                textAlign: "left", fontFamily: "inherit",
+                opacity: r.disabled ? 0.5 : 1,
+              }}
+            >
+              <span style={{
+                width: 34, height: 34, borderRadius: 9, flexShrink: 0,
+                display: "flex", alignItems: "center", justifyContent: "center",
+                fontSize: 16, background: r.tint,
+              }}>
+                {r.icon}
+              </span>
+              <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+                <span style={{ fontSize: 13, fontWeight: 700, color: T.text, lineHeight: 1.25 }}>{r.title}</span>
+                <span style={{ fontSize: 11, color: T.muted, lineHeight: 1.25 }}>{r.sub}</span>
+              </span>
+            </button>
+          ))}
+        </PopCard>
       )}
 
       {/* ── Define card — instant dictionary lookup for short selections ── */}
       {definePop && (
         <>
           <div style={{ position: "fixed", inset: 0, zIndex: 299 }} onClick={() => setDefinePop(null)} />
-          <div
+          <PopCard
+            T={T}
+            origin={definePop.above ? "bottom center" : "top center"}
             style={{
-              position: "fixed",
               left: Math.max(8, Math.min(window.innerWidth - 250, definePop.x - 110)),
               ...(definePop.above ? { bottom: window.innerHeight - definePop.y } : { top: definePop.y }),
               transform: "translateX(-50%)",
-              zIndex: 300,
-              background: T.toolbar,
-              border: `1px solid ${T.border}`,
-              borderRadius: 12,
-              boxShadow: `0 10px 32px ${T.shadow}`,
               padding: "10px 12px",
               width: 240,
               maxWidth: "92vw",
             }}
-            onPointerDown={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
               <span style={{ fontSize: 14, fontWeight: 700, color: T.text }}>{definePop.word}</span>
@@ -5150,7 +5212,7 @@ Passage:
             >
               ✨ Ask AI for more
             </button>
-          </div>
+          </PopCard>
         </>
       )}
 
