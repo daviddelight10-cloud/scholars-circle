@@ -6539,7 +6539,7 @@ Passage:
                     style={{ transition: "stroke-dashoffset 1s linear" }} />
                 </svg>
               )}
-              <AiOrb size={44} state={orbIntro ? "greeting" : goalMood || (chatLoading ? "thinking" : "idle")} />
+              <AiOrb size={44} alive state={orbIntro ? "greeting" : goalMood || (chatLoading ? "thinking" : "idle")} />
               {dueCount > 0 && <span style={s.fabDot} />}
             </button>
           )}

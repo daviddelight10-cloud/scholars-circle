@@ -859,17 +859,13 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
         @keyframes gs-msg-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes gs-fade-in-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes gs-cursor-blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
-        @keyframes gs-dot-bounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.35; } 30% { transform: translateY(-4px); opacity: 1; } }
-        @keyframes gs-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3.5px); } }
+        @keyframes gs-dot-bounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.35; } 30% { transform: translateY(-4px); opacity: 1; } } 50% { transform: translateY(-3.5px); } }
         @keyframes gs-breathe { 0%, 100% { box-shadow: 0 8px 26px rgba(245,166,35,0.5), 0 0 0 0 rgba(245,166,35,0.35); } 50% { box-shadow: 0 10px 30px rgba(245,166,35,0.62), 0 0 0 7px rgba(245,166,35,0.10); } }
-        @keyframes gs-shine { 0%, 72% { transform: translateX(-130%) rotate(18deg); } 100% { transform: translateX(230%) rotate(18deg); } }
-        @keyframes gs-hop { 0%,72%,100% { transform: translateY(0) scale(1,1); } 75% { transform: translateY(0) scale(1.1,0.82); } 81% { transform: translateY(-13px) scale(0.96,1.06); } 87% { transform: translateY(0) scale(1.06,0.86); } 93% { transform: translateY(-2px) scale(0.98,1.02); } }
+        @keyframes gs-shine { 0%, 72% { transform: translateX(-130%) rotate(18deg); } 100% { transform: translateX(230%) rotate(18deg); } } 75% { transform: translateY(0) scale(1.1,0.82); } 81% { transform: translateY(-13px) scale(0.96,1.06); } 87% { transform: translateY(0) scale(1.06,0.86); } 93% { transform: translateY(-2px) scale(0.98,1.02); } }
         @keyframes gs-bubble-in { from { opacity: 0; transform: translateX(14px) scale(0.7); } to { opacity: 1; transform: translateX(0) scale(1); } }
         @keyframes gs-dot-pulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.75); opacity: 0.75; } }
         @keyframes gs-attachhint { 0%,100% { box-shadow: 0 0 0 0 rgba(245,166,35,0.55); } 50% { box-shadow: 0 0 0 6px rgba(245,166,35,0.12); } }
         @keyframes sc-orb-pulse { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(1.12); filter: brightness(1.15); } }
-        .gs-orb-idle { animation: gs-float 3.2s ease-in-out infinite; }
-        .gs-orb-hop { display: flex; animation: gs-hop 11s ease-in-out infinite; }
         .gs-shine { position: absolute; top: -20%; bottom: -20%; width: 34%; pointer-events: none; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.5), transparent); animation: gs-shine 5.2s ease-in-out infinite; }
         .gs-typing i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: gs-dot-bounce 1.1s ease-in-out infinite; }
         .gs-typing i:nth-child(2) { animation-delay: 0.15s; }
@@ -898,11 +894,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
           aria-label="Ask Scholar"
           title="Scholar — drag to move, tap to chat"
         >
-          <span className="gs-orb-hop">
-            <span className="gs-orb-idle" style={{ display: "flex" }}>
-              <AiOrb size={52} state={orbMood || (loading ? "thinking" : !seen ? "excited" : sleepy ? "sleepy" : undefined)} />
-            </span>
-          </span>
+          <AiOrb size={52} alive state={orbMood || (loading ? "thinking" : !seen ? "excited" : sleepy ? "sleepy" : undefined)} />
           {dueCount > 0 && <span style={s.fabBadge} />}
         </button>
       )}
@@ -1020,7 +1012,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
             <div style={s.head}>
               <div style={s.headGoldLine} />
               <span ref={headOrbRef} style={{ display: "flex", marginLeft: 4 }}>
-                <AiOrb size={26} state={orbMood || (loading ? "thinking" : undefined)} style={{ opacity: morphing ? 0 : 1, transition: "opacity .16s ease .06s" }} />
+                <AiOrb size={26} alive state={orbMood || (loading ? "thinking" : undefined)} style={{ opacity: morphing ? 0 : 1, transition: "opacity .16s ease .06s" }} />
               </span>
               <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                 <span style={{ fontSize: 15, fontWeight: 800, color: "var(--app-text)", letterSpacing: "-0.01em" }}>Scholar</span>
@@ -1094,8 +1086,8 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
             <div ref={scrollRef} style={s.thread}>
               {messages.length === 0 && !loading && (
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", padding: "26px 10px 10px" }}>
-                  <div className="gs-orb-idle" style={{ marginBottom: 12 }}>
-                    <AiOrb size={54} state="greeting" />
+                  <div style={{ marginBottom: 12 }}>
+                    <AiOrb size={54} alive state="greeting" />
                   </div>
                   <div style={{ fontSize: 17, fontWeight: 800, color: "var(--app-text)", letterSpacing: "-0.01em", marginBottom: 5 }}>
                     {userName ? `${greet}, ${userName}` : "Hey, I'm Scholar"}

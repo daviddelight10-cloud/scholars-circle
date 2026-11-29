@@ -516,7 +516,7 @@ function AIMessageBubble({ data, onStartPractice, onStartExam, onFollowUp, onOpe
       <style>{`@keyframes scSlideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}`}</style>
 
       <div style={{ display: "flex", gap: 9, alignItems: "flex-start" }}>
-        <AiOrb size={30} style={{ marginTop: 2 }} />
+        <AiOrb size={30} state={speaking ? "speaking" : undefined} style={{ marginTop: 2 }} />
 
         <div style={{ flex: 1, minWidth: 0 }}>
           {/* Mode badge */}
@@ -2505,7 +2505,7 @@ export default function AISectionOverlay({ aiConfig, subjects, onExit, defaultVi
                 <>
                   <div style={{ textAlign: "center", padding: "28px 8px 12px" }}>
                     <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
-                      <AiOrb size={64} state="greeting" />
+                      <AiOrb size={64} alive state="greeting" />
                     </div>
                     <div style={{ fontFamily: "Syne,sans-serif", fontSize: 17, fontWeight: 700, color: D.text, marginBottom: 6 }}>
                       What do you want to learn?

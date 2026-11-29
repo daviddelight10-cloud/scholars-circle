@@ -1691,7 +1691,7 @@ export default function GuidedStudy({ aiConfig, initialTopic = "", startMode = "
 
         <div style={{ display:"flex", gap:8, marginBottom:14, alignItems:"center" }}>
           <Btn variant="ghost" onClick={() => setPhase("roadmap")}>← Roadmap</Btn>
-          <AiOrb size={24} state={studyOrb || (loading ? "thinking" : undefined)} />
+          <AiOrb size={24} alive state={studyOrb || (loading ? "thinking" : undefined)} />
           <span style={{ fontSize:11, color:D.hint, fontFamily:"Manrope,sans-serif" }}>
             {sectionIdx + 1} / {roadmap?.sections.length}
             {chunks ? ` · part ${Math.min(visibleChunks, chunks.length)}/${chunks.length}` : ""}
@@ -1964,7 +1964,7 @@ export default function GuidedStudy({ aiConfig, initialTopic = "", startMode = "
 
         <div style={{ display:"flex", gap:8, marginBottom:14, alignItems:"center" }}>
           <Btn variant="ghost" onClick={() => setPhase("roadmap")}>← Roadmap</Btn>
-          <AiOrb size={24} state={studyOrb || undefined} />
+          <AiOrb size={24} alive state={studyOrb || undefined} />
           <span style={{ fontSize:11, color:D.hint, fontFamily:"Manrope,sans-serif" }}>🏁 Final Review</span>
           <span style={{ flex:1 }} />
           {comboChip}
