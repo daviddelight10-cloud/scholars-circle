@@ -342,3 +342,23 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── First-win micro-quiz (step 11) ── */
+.ob-quiz-eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: #FFD700; margin: 0 0 4px; }
+.ob-quiz-prog { font-size: 12px; color: var(--app-text-dim, #8a8f9c); margin: 0 0 14px; }
+.ob-quiz-q { font-size: 17px; font-weight: 700; line-height: 1.45; margin: 0 0 18px; color: var(--app-text, #eef0f4); }
+.ob-quiz-opts { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.ob-quiz-opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 14px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.09); background: rgba(255,255,255,0.03); color: var(--app-text, #eef0f4); font-size: 14px; font-weight: 600; cursor: pointer; transition: border-color 0.15s, background 0.15s, opacity 0.15s; }
+.ob-quiz-opt:not(:disabled):active { transform: scale(0.985); }
+.ob-quiz-letter { flex-shrink: 0; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: rgba(255,215,0,0.12); color: #FFD700; font-size: 12px; font-weight: 800; }
+.ob-quiz-opt.right { border-color: rgba(110,231,160,0.6); background: rgba(110,231,160,0.1); }
+.ob-quiz-opt.right .ob-quiz-letter { background: #6EE7A0; color: #0c2b1a; }
+.ob-quiz-opt.wrong { border-color: rgba(255,107,107,0.55); background: rgba(255,107,107,0.09); }
+.ob-quiz-opt.wrong .ob-quiz-letter { background: #ff6b6b; color: #3a0d0d; }
+.ob-quiz-opt.dim { opacity: 0.45; }
+.ob-quiz-why { padding: 12px 14px; border-radius: 12px; background: rgba(255,107,107,0.07); border: 1px solid rgba(255,107,107,0.2); font-size: 13px; line-height: 1.5; color: var(--app-text, #eef0f4); margin-bottom: 16px; animation: obFadeUp 0.25s ease both; }
+.ob-quiz-why.good { background: rgba(110,231,160,0.07); border-color: rgba(110,231,160,0.25); }
+.ob-quiz-win { text-align: center; padding-top: 24px; }
+.ob-quiz-winscore { font-size: 56px; font-weight: 900; color: #FFD700; line-height: 1; margin-bottom: 10px; }
+.ob-quiz-win .ob-note { margin: 18px 0; text-align: left; }
+@keyframes obFadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

@@ -14,6 +14,8 @@ import { defaultAvatarFor } from "../lib/avatars.js";
 import AvatarPicker from "../components/AvatarPicker.jsx";
 import "./onboarding.css";
 
+import { pickSampleQuiz } from "../lib/sampleQuiz.js";
+
 const STORE_KEY = "sc_onboarded_v1";
 const REDUCED = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -194,6 +196,10 @@ function WizardFooter({ label, enabled, onBack, onNext }) {
 
 export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSetupReward }) {
   const [step, setStep] = useState(0);
+  // First-win micro-quiz (step 11) — static sample deck matched to their courses
+  const [quizIdx, setQuizIdx] = useState(0);
+  const [quizPicked, setQuizPicked] = useState(null);
+  const [quizScore, setQuizScore] = useState(0);
   const [dir, setDir] = useState("fwd");
   const [motivation, setMotivation] = useState(null);
   const [programId, setProgramId] = useState("");
@@ -585,9 +591,90 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
           </span>
           <span className="ob-circle-arrow">→</span>
         </button>
-        <button type="button" className="ob-btnP ob-enter" onClick={() => finish(null)}>Enter Scholar's Circle</button>
+        <button type="button" className="ob-btnP ob-enter" onClick={() => { haptics.light(); go(11); }}>Try your first questions →</button>
+        <button type="button" className="ob-skip" style={{ marginTop: 10 }} onClick={() => finish(null)}>Skip — enter Scholar's Circle</button>
       </>
     );
+  } else if (step === 11) {
+    // ── First-win bridge: 3 real questions on a sample deck matched to their
+    // courses, so activation happens inside onboarding — before the first upload.
+    const quiz = pickSampleQuiz(selectedSubjects);
+    const total = quiz.questions.length;
+    const done = quizIdx >= total;
+    if (done) {
+      const perfect = quizScore === total;
+      screen = (
+        <div className="ob-quiz-win">
+          <div className="ob-quiz-winscore">{quizScore}/{total}</div>
+          <p className="ob-h1">{perfect ? "Perfect — that's the loop." : "That's the loop."}</p>
+          <p className="ob-muted ob-hsub">
+            Question → answer → feedback. Every session in Scholar's Circle works exactly like this —
+            except the questions come from <b>your own notes</b>.
+          </p>
+          <div className="ob-note">
+            <Zap size={14} color="#FFD700" />
+            <span className="ob-muted">Upload a PDF or past question and your first real deck is ready in about a minute.</span>
+          </div>
+          <button type="button" className="ob-btnP ob-enter" onClick={() => finish({ kind: "tab", tab: "research-hub" })}>
+            Upload your first material →
+          </button>
+          <button type="button" className="ob-skip" style={{ marginTop: 10 }} onClick={() => finish(null)}>
+            Later — take me home
+          </button>
+        </div>
+      );
+    } else {
+      const qq = quiz.questions[quizIdx];
+      const answered = quizPicked != null;
+      const correct = answered && quizPicked === qq.answer;
+      screen = (
+        <>
+          <p className="ob-quiz-eyebrow">YOUR FIRST WIN{quiz.subject ? ` · ${quiz.subject}` : ""}</p>
+          <p className="ob-quiz-prog">Question {quizIdx + 1} of {total}</p>
+          <p className="ob-quiz-q">{qq.q}</p>
+          <div className="ob-quiz-opts">
+            {qq.options.map((opt, i) => {
+              let cls = "ob-quiz-opt";
+              if (answered) {
+                if (i === qq.answer) cls += " right";
+                else if (i === quizPicked) cls += " wrong";
+                else cls += " dim";
+              }
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  className={cls}
+                  disabled={answered}
+                  onClick={() => {
+                    setQuizPicked(i);
+                    if (i === qq.answer) { setQuizScore((s) => s + 1); haptics.success(); }
+                    else haptics.light();
+                  }}
+                >
+                  <span className="ob-quiz-letter">{"ABCD"[i]}</span>
+                  <span>{opt}</span>
+                </button>
+              );
+            })}
+          </div>
+          {answered && (
+            <div className={`ob-quiz-why${correct ? " good" : ""}`}>
+              <b>{correct ? "Correct." : `Not quite — it's ${"ABCD"[qq.answer]}.`}</b> {qq.why}
+            </div>
+          )}
+          {answered && (
+            <button
+              type="button"
+              className="ob-btnP ob-enter"
+              onClick={() => { setQuizIdx((v) => v + 1); setQuizPicked(null); haptics.light(); }}
+            >
+              {quizIdx + 1 === total ? "See your score →" : "Next question →"}
+            </button>
+          )}
+        </>
+      );
+    }
   }
 
   return (
