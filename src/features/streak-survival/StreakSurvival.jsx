@@ -249,6 +249,12 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
   const usedRef = useRef(new Set()); // bank indices already served this run
   const lastIdxRef = useRef(-1);
   const answersRef = useRef({}); // rawIndex -> picked letter (for weakspots)
+  // Gizmo-style intro path: an unseen card is first SHOWN (question + answer
+  // together, ungraded), then comes straight back as a real question — the
+  // first honest test. pendingCheckRef holds the introduced bank index
+  // awaiting its check serve (null = nothing pending).
+  const pendingCheckRef = useRef(null);
+  const [introStep, setIntroStep] = useState(false); // live card is an intro face
 
   // Per-card state
   const [locked, setLocked] = useState(false);
@@ -533,11 +539,37 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     setOptsShown(!(prefs.recallFirst && m === 'mcq' && cardMastered(q)));
   }
 
+  // Intro serve — teaching card, not a real serve: doesn't consume the card
+  // (usedRef), doesn't advance qNum, posts no rating. The card comes back as
+  // a proper graded question on the very next serve via pendingCheckRef.
+  function serveIntro(idx) {
+    const q = bank[idx];
+    if (!q) { endRun('practice'); return; }
+    lastIdxRef.current = idx;
+    pendingCheckRef.current = idx;
+    setCurrent({ q: shuffleQuestion(q), idx });
+    setIntroStep(true);
+    setLocked(false); setPicked(null); setRevealed(false);
+    setHintUsed(false); setEliminated(new Set());
+    setFsrsNote(null); setExplain({ show: false, loading: false, thread: [] }); setFollowUp('');
+    setPastIdx(null);
+    setCardAnim('q-enter');
+    setVig(null);
+  }
+
+  function dismissIntro() {
+    if (!introStep) return;
+    sound.click(); haptics.light();
+    setIntroStep(false);
+    serveNext('practice');
+  }
+
   function serveIdx(idx, mode) {
     const q = bank[idx];
     if (!q) { endRun(mode); return; }
     lastIdxRef.current = idx;
     usedRef.current.add(idx);
+    setIntroStep(false); // safety — a real serve is never an intro face
     setCurrent({ q: shuffleQuestion(q), idx });
     setQNum((n) => n + 1);
     setLocked(false); setPicked(null); setRevealed(false);
@@ -564,8 +596,29 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
       if (qNum >= sectionTarget) { endRun(mode); return; }
       const sess = sessionSetRef.current;
       const left = sess ? new Set([...sess].filter((i) => !usedRef.current.has(i))) : null;
-      if (left && left.size === 0) { endRun(mode); return; }
-      serveIdx(pickPracticeIndex(bank, keyedStatesForBank(), lastIdxRef.current, left), mode);
+      if (left && left.size === 0 && pendingCheckRef.current == null) { endRun(mode); return; }
+      // An introduced card comes straight back as a real question — the check
+      // is the card's first honest FSRS rating, posted against material the
+      // student has actually seen.
+      if (pendingCheckRef.current != null) {
+        const ci = pendingCheckRef.current;
+        pendingCheckRef.current = null;
+        serveIdx(ci, mode);
+        return;
+      }
+      const pick = pickPracticeIndex(bank, keyedStatesForBank(), lastIdxRef.current, left);
+      const st = cardStates[bank[pick]?._key];
+      const unseen = !st || !st.state;
+      // Never cold-test a card the student has never seen — introduce it
+      // first (answer visible), quiz it next serve. Practice mode only
+      // (survival is a test by design); flip-card style skips it (self-paced
+      // reveal already teaches); and not on the session's final slot, where
+      // there'd be no room left for the check.
+      if (unseen && prefs.style !== 'flashcard' && qNum < sectionTarget - 1) {
+        serveIntro(pick);
+        return;
+      }
+      serveIdx(pick, mode);
       return;
     }
     // Survival: finite section — the run is won by clearing SECTION_SIZE
@@ -1123,6 +1176,8 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     usedRef.current = new Set();
     lastIdxRef.current = -1;
     answersRef.current = {};
+    pendingCheckRef.current = null;
+    setIntroStep(false);
     reviewMissedRef.current = [];
     speedy3Ref.current = false;
     sinceMissRef.current = 0;
@@ -1433,6 +1488,10 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
         }
         return;
       }
+      if (introStep) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dismissIntro(); }
+        return;
+      }
       if (locked) {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); screen === 'review' ? handleReviewNext() : handleContinue(); }
         return;
@@ -1468,10 +1527,10 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     if (screen !== 'game' && screen !== 'review') return;
     // No clock before the answer surface exists (recall-first veil) and never
     // on typing/self-grade — timing what can't be answered yet is unfair.
-    if (!optsShown || qMode === 'type' || qMode === 'card') return;
+    if (!optsShown || qMode === 'type' || qMode === 'card' || introStep) return;
     const t = setTimeout(() => boltOutRef.current?.(), readingBudgetMs(current.q));
     return () => clearTimeout(t);
-  }, [current, locked, screen, prefs.speedRound, optsShown, qMode]);
+  }, [current, locked, screen, prefs.speedRound, optsShown, qMode, introStep]);
 
   // ── Derived ──
   const forecast = buildForecast(cardStates);
@@ -1772,7 +1831,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
                   speed-bonus cue on cards answered correctly before (FSRS
                   learning=1 / review=2). Pure CSS drain — key remounts per
                   question and on reveal, so the animation restarts fresh. */}
-              {!pastEntry && !locked && current && optsShown
+              {!pastEntry && !locked && current && optsShown && !introStep
                 && shownMode !== 'type' && shownMode !== 'card'
                 && (prefs.speedRound
                   || (runMode === 'survival' && screen === 'game'
@@ -1782,8 +1841,21 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
                 </div>
               )}
 
-              {/* Answer surface — style rolled per card from Session setup */}
-              {shownMode === 'card' ? (
+              {/* Answer surface — intro face for never-seen cards (Gizmo
+                  path: teach first, quiz next serve), else the style rolled
+                  per card from Session setup */}
+              {introStep && !pastEntry ? (
+                <div className="intro-face">
+                  <div className="intro-badge">📖 New card — read this first</div>
+                  <div className="intro-ans">
+                    <span className="intro-ans-label">The answer</span>
+                    {shownQ.opts[shownQ.a]}
+                  </div>
+                  {shownQ.explanation && <p className="intro-expl">{shownQ.explanation}</p>}
+                  <p className="intro-next">I'll quiz you on this next — no pressure, you just learned it</p>
+                  <button type="button" className="intro-got" onClick={dismissIntro}>Got it →</button>
+                </div>
+              ) : shownMode === 'card' ? (
                 <>
                   <button type="button" className={`flip-zone${flipped || shownLocked ? ' on' : ''}`}
                     disabled={flipped || shownLocked} onClick={flipCard}>
