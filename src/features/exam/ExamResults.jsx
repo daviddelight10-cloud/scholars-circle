@@ -54,7 +54,7 @@ export default function ExamResults({ result, exam, sourceTitle, examResourceId,
   const rows = items.map((q, i) => {
     const obj = objective[i] || gradeObjectiveAnswer(q, answers[i]);
     const ai = aiGrading?.[i];
-    return { q, i, obj, ai, answer: answers[i] };
+    return { q, i, obj, ai, answer: answers[i], photo: result.photos?.[i] };
   });
 
   const isMissed = (r) => (r.obj && !r.obj.correct) || (r.ai && r.ai.marksAwarded < r.ai.maxMarks * 0.5);
@@ -245,8 +245,8 @@ export default function ExamResults({ result, exam, sourceTitle, examResourceId,
         )}
 
         {/* Review list — non-premium gets the score but every answer/grade blurs */}
-        {!revealLocked && visible.map(({ q, i, obj, ai, answer }) => (
-          <ReviewRow key={q.id || i} q={q} n={i + 1} obj={obj} ai={ai} answer={answer} lockInsights={!insightsOpen || lockedInsightIds.has(i)} hardLock={!insightsOpen} />
+        {!revealLocked && visible.map(({ q, i, obj, ai, answer, photo }) => (
+          <ReviewRow key={q.id || i} q={q} n={i + 1} obj={obj} ai={ai} answer={answer} photo={photo} lockInsights={!insightsOpen || lockedInsightIds.has(i)} hardLock={!insightsOpen} />
         ))}
       </div>
     </div>
@@ -276,7 +276,7 @@ function ScoreRing({ pct, score, total, passed }) {
   );
 }
 
-function ReviewRow({ q, n, obj, ai, answer, lockInsights, hardLock }) {
+function ReviewRow({ q, n, obj, ai, answer, photo, lockInsights, hardLock }) {
   const status = hardLock ? "na" : (obj ? (obj.correct ? "ok" : "bad") : ai ? (ai.marksAwarded >= ai.maxMarks * 0.5 ? "ok" : "bad") : "na");
   const marksText = hardLock
     ? `?/${q.marks}`
@@ -330,7 +330,8 @@ function ReviewRow({ q, n, obj, ai, answer, lockInsights, hardLock }) {
         <>
           <div className="exr-your-answer">
             <div className="exr-ans-label">Your answer</div>
-            <p>{answer?.trim() ? answer : <i>No answer given.</i>}</p>
+            {photo && <img src={photo} className="exr-review-photo" alt="Your snapped written work" />}
+            <p>{answer?.trim() ? answer : (photo ? <i>Answer submitted as a photo of your written work.</i> : <i>No answer given.</i>)}</p>
           </div>
           {(() => {
             const gradeBlock = ai ? (

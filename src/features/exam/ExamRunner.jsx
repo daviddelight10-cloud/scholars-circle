@@ -3,7 +3,9 @@ import {
   normalizeExamPayload, shuffleArray, shuffleMcqOptions, gradeObjectiveAnswer,
   isObjectiveType, isWrittenType, totalMarks, countByType,
   saveExamSession, loadExamSession, clearExamSession,
+  saveExamPhotos, loadExamPhotos,
 } from "./examSchema";
+import { downscaleImage } from "../../lib/imageUtils.js";
 import { gradeWrittenAnswers, submitExamAttempt } from "./examApi";
 import ExamResults from "./ExamResults";
 import { useOverlayBackClose } from "../../hooks/useOverlayBackClose.js";
@@ -42,6 +44,8 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
   const [started, setStarted] = useState(false); // cover page → exam
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState({});
+  const [photos, setPhotos] = useState({}); // { [idx]: jpeg dataUrl — snapped written work
+  const [scratch, setScratch] = useState({}); // { [idx]: rough work text — saved, never graded
   const [flagged, setFlagged] = useState(new Set());
   const [locked, setLocked] = useState({}); // practice mode: answered-and-revealed
   const [timeLeft, setTimeLeft] = useState(limitMs);
@@ -82,6 +86,8 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
     setItems(prepareItems(payload.questions, config));
     setIdx(0);
     setAnswers({});
+    setPhotos({});
+    setScratch({});
     setFlagged(new Set());
     setLocked({});
     setElapsed(0);
@@ -105,6 +111,8 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
     if (!restored.length) return startFresh();
     setItems(restored);
     setAnswers(saved.answers || {});
+    setPhotos(loadExamPhotos(examId));
+    setScratch(saved.scratch || {});
     setFlagged(new Set(saved.flagged || []));
     setLocked(saved.locked || {});
     setIdx(Math.min(saved.idx || 0, restored.length - 1));
@@ -113,7 +121,7 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
     startRef.current = Date.now() - (saved.elapsed || 0);
     setResumeOffer(null);
     setStarted(true); // resume skips the cover page
-  }, [resumeOffer, payload, timed, limitMs, startFresh]);
+  }, [resumeOffer, payload, timed, limitMs, startFresh, examId]);
 
   const begin = useCallback(() => {
     startRef.current = Date.now();
@@ -124,18 +132,19 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
   // ── Autosave every few seconds ────────────────────────────────────────────
   const stateSnapshot = useCallback(() => ({
     order: (items || []).map((q) => q.id),
-    answers, flagged: [...flagged], locked, idx,
+    answers, scratch, flagged: [...flagged], locked, idx,
     timeLeft, elapsed: Date.now() - startRef.current,
-  }), [items, answers, flagged, locked, idx, timeLeft]);
+  }), [items, answers, scratch, flagged, locked, idx, timeLeft]);
 
   useEffect(() => {
     if (!items || !started || result) return;
     const t = setInterval(() => {
       saveExamSession(examId, stateSnapshot());
+      saveExamPhotos(examId, photos);
       setSavedAt(Date.now());
     }, 4000);
     return () => clearInterval(t);
-  }, [items, started, result, examId, stateSnapshot]);
+  }, [items, started, result, examId, stateSnapshot, photos]);
 
   // ── Timer ─────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -177,6 +186,26 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
     }
   }, [idx, items, practiceMode]);
 
+  const setPhoto = useCallback((dataUrl) => {
+    setPhotos((prev) => {
+      const next = { ...prev };
+      if (dataUrl) next[idx] = dataUrl;
+      else delete next[idx];
+      return next;
+    });
+  }, [idx]);
+
+  const setScratchPad = useCallback((value) => {
+    setScratch((prev) => ({ ...prev, [idx]: value }));
+  }, [idx]);
+
+  // A written question counts as answered when the student typed something OR
+  // snapped a photo of their work.
+  const isAnswered = useCallback((i) => {
+    const a = answers[i];
+    return (a != null && a !== "") || !!photos[i];
+  }, [answers, photos]);
+
   const pauseBankRef = useRef(0);
   const togglePause = useCallback(() => {
     setPaused((p) => {
@@ -199,10 +228,10 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
   const firstUnanswered = useCallback(() => {
     if (!items) return 0;
     for (let i = 0; i < items.length; i++) {
-      if (answers[i] == null || answers[i] === "") return i;
+      if (!isAnswered(i)) return i;
     }
     return -1;
-  }, [items, answers]);
+  }, [items, isAnswered]);
 
   const jumpToFirstUnanswered = useCallback(() => {
     const i = firstUnanswered();
@@ -234,9 +263,10 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
     const writtenIdx = items.map((q, i) => (isWrittenType(q.type) ? i : -1)).filter((i) => i >= 0);
     let gradingFailed = false;
     if (writtenIdx.length) {
-      setGradingStage(`AI is marking ${writtenIdx.length} written answer${writtenIdx.length > 1 ? "s" : ""}…`);
+      const photoCount = writtenIdx.filter((i) => photos[i]).length;
+      setGradingStage(`AI is marking ${writtenIdx.length} written answer${writtenIdx.length > 1 ? "s" : ""}${photoCount ? ` (reading ${photoCount} photo${photoCount > 1 ? "s" : ""})` : ""}…`);
       try {
-        const byId = await gradeWrittenAnswers(items, answers);
+        const byId = await gradeWrittenAnswers(items, answers, photos);
         for (const i of writtenIdx) {
           const g = byId[items[i].id];
           if (g) {
@@ -258,7 +288,7 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
       questionId: q.id,
       type: q.type,
       correct: objective[i]?.correct ?? null,
-      selected: answers[i] ?? null,
+      selected: (answers[i] != null && answers[i] !== "") ? answers[i] : (photos[i] ? "📷 (photo of written work)" : null),
       marksAwarded: objective[i]?.marksAwarded ?? aiGrading[i]?.marksAwarded ?? 0,
       maxMarks: q.marks,
       feedback: aiGrading[i]?.feedback || null,
@@ -280,14 +310,14 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
     }
 
     setResult({
-      items, answers, objective, aiGrading, gradingFailed,
+      items, answers, photos, objective, aiGrading, gradingFailed,
       score: marks, total,
       autoSubmitted: auto,
       timeMs: Date.now() - startRef.current,
       ...serverData,
     });
     setSubmitting(false);
-  }, [submitting, items, answers, examId, examResourceId, challenge?.id, onStreakUpdate, onXpUpdate]);
+  }, [submitting, items, answers, photos, examId, examResourceId, challenge?.id, onStreakUpdate, onXpUpdate]);
 
   useEffect(() => {
     submitRef.current = handleSubmit;
@@ -396,7 +426,7 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
   }
 
   const q = items[idx];
-  const answered = Object.keys(answers).filter((k) => answers[k] !== "" && answers[k] != null).length;
+  const answered = items.filter((_, i) => isAnswered(i)).length;
   const unanswered = items.length - answered;
   const byType = countByType(items);
   const isLocked = practiceMode && locked[idx] && isObjectiveType(q.type);
@@ -471,9 +501,13 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
             <AnswerInput
               q={q}
               value={answers[idx]}
+              photo={photos[idx]}
+              scratch={scratch[idx]}
               locked={isLocked}
               practiceMode={practiceMode}
               onChange={setAnswer}
+              onPhoto={setPhoto}
+              onScratch={setScratchPad}
             />
 
             {/* Practice-mode instant feedback */}
@@ -540,17 +574,18 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
                 const cls = [
                   "exr-cell",
                   i === idx ? "cur" : "",
-                  answers[i] != null && answers[i] !== "" ? "done" : "",
+                  isAnswered(i) ? "done" : "",
                   flagged.has(i) ? "flag" : "",
                 ].join(" ");
                 return (
                   <button
                     key={it.id || i}
                     className={cls}
-                    aria-label={`Question ${i + 1}${answers[i] != null && answers[i] !== "" ? ", answered" : ""}${flagged.has(i) ? ", flagged" : ""}`}
+                    aria-label={`Question ${i + 1}${isAnswered(i) ? ", answered" : ""}${photos[i] ? ", photo attached" : ""}${flagged.has(i) ? ", flagged" : ""}`}
                     onClick={() => { setIdx(i); setShowNav(false); }}
                   >
                     {i + 1}
+                    {photos[i] && <span className="exr-cell-photo" aria-hidden="true">📷</span>}
                   </button>
                 );
               })}
@@ -631,7 +666,27 @@ function writtenSummary(byType) {
   return written > 0 ? ` ${written} written answer${written > 1 ? "s" : ""} will be AI-marked.` : "";
 }
 
-function AnswerInput({ q, value, locked, practiceMode, onChange }) {
+function AnswerInput({ q, value, photo, scratch, locked, practiceMode, onChange, onPhoto, onScratch }) {
+  const fileRef = useRef(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoErr, setPhotoErr] = useState(null);
+  const [scratchOpen, setScratchOpen] = useState(false);
+
+  async function handlePhotoFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // reset so re-picking the same file still fires
+    if (!file) return;
+    setPhotoBusy(true);
+    setPhotoErr(null);
+    try {
+      onPhoto?.(await downscaleImage(file, 1400, 0.78));
+    } catch (err) {
+      setPhotoErr(err?.message || "Couldn't read that photo — try again.");
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
   if (q.type === "mcq") {
     return (
       <div className="exr-opts">
@@ -699,7 +754,7 @@ function AnswerInput({ q, value, locked, practiceMode, onChange }) {
     );
   }
 
-  // shortanswer / essay
+  // shortanswer / essay — type, snap a photo of written work, or both
   const words = String(value || "").trim().split(/\s+/).filter(Boolean).length;
   return (
     <div className="exr-answerbox">
@@ -714,6 +769,40 @@ function AnswerInput({ q, value, locked, practiceMode, onChange }) {
         placeholder={q.type === "essay" ? "Write a structured answer — cover all parts of the question…" : "Type a short answer…"}
         onChange={(e) => onChange(e.target.value)}
       />
+
+      {/* Snap written work — camera on phones, file picker on desktop */}
+      <div className="exr-photo-row">
+        {photo ? (
+          <div className="exr-photo-attach">
+            <img src={photo} className="exr-photo-thumb" alt="Snapped written work" />
+            <div className="exr-photo-actions">
+              <button type="button" className="exr-photo-mini" onClick={() => fileRef.current?.click()}>📷 Retake</button>
+              <button type="button" className="exr-photo-mini danger" onClick={() => onPhoto?.(null)}>✕ Remove</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="exr-photo-btn" disabled={photoBusy} onClick={() => fileRef.current?.click()}>
+            {photoBusy ? "Processing photo…" : "📷 Snap your written work"}
+          </button>
+        )}
+        <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={handlePhotoFile} />
+      </div>
+      {photoErr && <div className="exr-qhint bad">{photoErr}</div>}
+      {photo && <div className="exr-qhint">📷 Photo attached — the AI reads your handwriting and marks it{value?.trim() ? " alongside your typed text" : ""}.</div>}
+
+      {/* Rough work — like the margin of an answer booklet. Saved, never graded. */}
+      <button type="button" className="exr-scratch-toggle" onClick={() => setScratchOpen((o) => !o)}>
+        ✏ Rough work <i>(not graded)</i> {scratchOpen ? "▲" : "▼"}
+      </button>
+      {scratchOpen && (
+        <textarea
+          className="exr-scratch"
+          rows={3}
+          value={scratch || ""}
+          placeholder="Jot down workings, a plan, or points to cover — this is never sent for marking…"
+          onChange={(e) => onScratch?.(e.target.value)}
+        />
+      )}
     </div>
   );
 }

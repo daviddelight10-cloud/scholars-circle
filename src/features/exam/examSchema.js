@@ -245,6 +245,9 @@ export function suggestTimeLimit(questions) {
 // ── In-progress session persistence (localStorage resume) ──────────────────
 
 const sessionKey = (examId) => `sc_exam_session_${examId}`;
+// Photos live in their own key: a multi-photo exam can approach the storage
+// quota, and a failed photo save must never take the text answers down with it.
+const photosKey = (examId) => `sc_exam_photos_${examId}`;
 
 export function saveExamSession(examId, state) {
   try {
@@ -265,8 +268,24 @@ export function loadExamSession(examId) {
   }
 }
 
+export function saveExamPhotos(examId, photos) {
+  try {
+    localStorage.setItem(photosKey(examId), JSON.stringify(photos || {}));
+  } catch {}
+}
+
+export function loadExamPhotos(examId) {
+  try {
+    const s = JSON.parse(localStorage.getItem(photosKey(examId)) || "null");
+    return s && typeof s === "object" ? s : {};
+  } catch {
+    return {};
+  }
+}
+
 export function clearExamSession(examId) {
   try {
     localStorage.removeItem(sessionKey(examId));
+    localStorage.removeItem(photosKey(examId));
   } catch {}
 }

@@ -1,4 +1,4 @@
-import { callAI, extractJSON } from "../../lib/aiClient";
+import { callAI, callAIMultimodal, extractJSON } from "../../lib/aiClient";
 import { API_BASE } from "../../lib/constants";
 import { openPremium, premiumRequiredError } from "../../lib/premium.js";
 import { isWrittenType, normalizeExamPayload } from "./examSchema";
@@ -66,7 +66,10 @@ function buildGradingPrompt(items) {
       const scheme = Array.isArray(it.question.markingScheme) && it.question.markingScheme.length
         ? it.question.markingScheme.map((p, j) => `   ${j + 1}. ${p}`).join("\n")
         : `   (No explicit scheme — award marks for accurate, relevant content matching the model answer)`;
-      return `Question ${i + 1} [id:${it.question.id}] (${it.question.marks} marks)\nQ: ${it.question.question}\nModel answer: ${it.question.modelAnswer}\nMarking scheme:\n${scheme}\nStudent answer: ${it.answer || "(blank)"}`;
+      const answerLine = it.image
+        ? `Student answer: HANDWRITTEN in the attached image — transcribe the key content, then grade what you read.${it.answer?.trim() ? ` (The student also typed: ${it.answer})` : ""}`
+        : `Student answer: ${it.answer || "(blank)"}`;
+      return `Question ${i + 1} [id:${it.question.id}] (${it.question.marks} marks)\nQ: ${it.question.question}\nModel answer: ${it.question.modelAnswer}\nMarking scheme:\n${scheme}\n${answerLine}`;
     })
     .join("\n\n---\n\n");
 
@@ -88,46 +91,65 @@ Return ONLY a JSON array — one object per question, same order:
 Rules:
 - Award partial credit — never all-or-nothing.
 - Blank answers get 0 marks with a brief "no answer" feedback.
+- For handwritten image answers: grade only what is legible; if the photo is unreadable, award 0 and say the photo couldn't be read.
 - Be strict but fair; marksAwarded must be an integer or .5 step, never above the question's max marks.`;
 }
 
 /**
- * AI-grade all written (shortanswer/essay) answers in one batched call per 8
- * questions. Returns { [questionId]: { marksAwarded, maxMarks, feedback,
- * coveredPoints, missedPoints } }. Throws on total failure so callers can
- * fall back to self-review.
+ * AI-grade all written (shortanswer/essay) answers. Typed answers grade in
+ * batches of 8 per call; photo answers go one-per-call through the multimodal
+ * endpoint so each image maps unambiguously to its question. Returns
+ * { [questionId]: { marksAwarded, maxMarks, feedback, coveredPoints,
+ * missedPoints } }. Throws on total failure so callers can fall back to
+ * self-review.
  */
-export async function gradeWrittenAnswers(questions, answers) {
+export async function gradeWrittenAnswers(questions, answers, photos = {}) {
   const items = questions
-    .map((q, i) => ({ q, i, answer: answers[i] }))
+    .map((q, i) => ({ q, i, answer: answers[i], image: photos[i] || null }))
     .filter((it) => isWrittenType(it.q.type));
   if (!items.length) return {};
 
   const grading = {};
-  const BATCH = 8;
+  const parseInto = (slice, parsed) => {
+    for (const g of Array.isArray(parsed) ? parsed : []) {
+      const src = slice.find((it) => it.question.id === g.id) || slice[Number(g.id) - 1];
+      if (!src) continue;
+      const max = src.question.marks || 5;
+      grading[src.question.id] = {
+        marksAwarded: Math.min(max, Math.max(0, Number(g.marksAwarded) || 0)),
+        maxMarks: max,
+        feedback: String(g.feedback || ""),
+        coveredPoints: Array.isArray(g.coveredPoints) ? g.coveredPoints.map(String) : [],
+        missedPoints: Array.isArray(g.missedPoints) ? g.missedPoints.map(String) : [],
+      };
+    }
+  };
+
   let anyOk = false;
-  for (let s = 0; s < items.length; s += BATCH) {
-    const slice = items.slice(s, s + BATCH).map((it) => ({ question: it.q, answer: it.answer }));
+  const typed = items.filter((it) => !it.image);
+  const snapped = items.filter((it) => it.image);
+
+  const BATCH = 8;
+  for (let s = 0; s < typed.length; s += BATCH) {
+    const slice = typed.slice(s, s + BATCH).map((it) => ({ question: it.q, answer: it.answer }));
     try {
-      const raw = await callAI(buildGradingPrompt(slice));
-      const parsed = extractJSON(raw, "array");
-      for (const g of Array.isArray(parsed) ? parsed : []) {
-        const src = slice.find((it) => it.question.id === g.id) || slice[Number(g.id) - 1];
-        if (!src) continue;
-        const max = src.question.marks || 5;
-        grading[src.question.id] = {
-          marksAwarded: Math.min(max, Math.max(0, Number(g.marksAwarded) || 0)),
-          maxMarks: max,
-          feedback: String(g.feedback || ""),
-          coveredPoints: Array.isArray(g.coveredPoints) ? g.coveredPoints.map(String) : [],
-          missedPoints: Array.isArray(g.missedPoints) ? g.missedPoints.map(String) : [],
-        };
-      }
+      parseInto(slice, extractJSON(await callAI(buildGradingPrompt(slice)), "array"));
       anyOk = true;
     } catch (err) {
       console.warn("[exam] AI grading batch failed:", err?.message);
     }
   }
+
+  for (const it of snapped) {
+    const slice = [{ question: it.q, answer: it.answer, image: it.image }];
+    try {
+      parseInto(slice, extractJSON(await callAIMultimodal(buildGradingPrompt(slice), [it.image]), "array"));
+      anyOk = true;
+    } catch (err) {
+      console.warn("[exam] AI photo grading failed:", err?.message);
+    }
+  }
+
   if (!anyOk) throw new Error("AI grading unavailable — review the model answers below and grade yourself honestly.");
   return grading;
 }
