@@ -255,6 +255,12 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
   // awaiting its check serve (null = nothing pending).
   const pendingCheckRef = useRef(null);
   const [introStep, setIntroStep] = useState(false); // live card is an intro face
+  // cardStates snapshot at run start — the end screen diffs against it to
+  // show the session's learning progress (dots gained, cards graduated).
+  const masteryStartRef = useRef(null);
+  // Wrong-pick explanations, session-cached per card+option — the same
+  // distractor picked twice never costs a second AI call.
+  const misconceptionCacheRef = useRef({});
 
   // Per-card state
   const [locked, setLocked] = useState(false);
@@ -544,7 +550,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
   // a proper graded question on the very next serve via pendingCheckRef.
   function serveIntro(idx) {
     const q = bank[idx];
-    if (!q) { endRun('practice'); return; }
+    if (!q) { endRun(runMode); return; }
     lastIdxRef.current = idx;
     pendingCheckRef.current = idx;
     setCurrent({ q: shuffleQuestion(q), idx });
@@ -561,7 +567,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     if (!introStep) return;
     sound.click(); haptics.light();
     setIntroStep(false);
-    serveNext('practice');
+    serveNext(runMode);
   }
 
   function serveIdx(idx, mode) {
@@ -610,11 +616,11 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
       const st = cardStates[bank[pick]?._key];
       const unseen = !st || !st.state;
       // Never cold-test a card the student has never seen — introduce it
-      // first (answer visible), quiz it next serve. Practice mode only
-      // (survival is a test by design); flip-card style skips it (self-paced
-      // reveal already teaches); and not on the session's final slot, where
-      // there'd be no room left for the check.
-      if (unseen && prefs.style !== 'flashcard' && qNum < sectionTarget - 1) {
+      // first (answer visible), quiz it next serve. Flip-card style skips
+      // it (self-paced reveal already teaches). The check always fits inside
+      // the session: intros can only fire while qNum < target, and the drain
+      // serve increments exactly to target at most.
+      if (unseen && prefs.style !== 'flashcard') {
         serveIntro(pick);
         return;
       }
@@ -634,6 +640,14 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     const sess = sessionSetRef.current;
     const avail = bank.map((_, i) => i).filter((i) => !usedRef.current.has(i) && (!sess || sess.has(i)));
     if (avail.length === 0) { deckClearedRef.current = true; endRun(mode); return; }
+    // An introduced card comes straight back as a real question — hearts
+    // were never at risk on material the student had never seen.
+    if (pendingCheckRef.current != null) {
+      const ci = pendingCheckRef.current;
+      pendingCheckRef.current = null;
+      serveIdx(ci, mode);
+      return;
+    }
     const states = keyedStatesForBank();
     let allowed = new Set(avail);
     if (qNum === sectionTarget - 1) {
@@ -643,7 +657,16 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
       });
       if (strong.length > 0) allowed = new Set(strong);
     }
-    serveIdx(pickSurvivalIndex(bank, states, lastIdxRef.current, streak, allowed), mode);
+    const pick = pickSurvivalIndex(bank, states, lastIdxRef.current, streak, allowed);
+    // Same intro path as practice — survival stays hard through volume,
+    // speed and hearts pressure, but nobody loses a heart to a card they
+    // have literally never seen.
+    const unseen = !cardStates[bank[pick]?._key]?.state;
+    if (unseen && prefs.style !== 'flashcard') {
+      serveIntro(pick);
+      return;
+    }
+    serveIdx(pick, mode);
   }
 
   function keyedStatesForBank() {
@@ -886,6 +909,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     answersRef.current[q._pageIndex] = String.fromCharCode(65 + (q._order ? q._order[i] : i));
     applyRating(q, isCorrect, false);
     resolveAnswer(q, { isCorrect, pickedIdx: i, optEl: appRef.current?.querySelectorAll('.opt')?.[i] });
+    if (!isCorrect) fetchMisconception(q, i);
   }
 
   // Typed free-recall answer — fuzzy-matched against the correct option text.
@@ -1005,6 +1029,35 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     setEliminated((prev) => new Set(prev).add(wrongKeys[Math.floor(Math.random() * wrongKeys.length)]));
   }
 
+  // Auto misconception feedback on wrong MCQ picks — names the specific
+  // confusion the chosen distractor represents, not just why the key is
+  // right. Auto-opens the explain panel so the miss becomes a teaching
+  // moment; follow-up questions ride the same thread context.
+  async function fetchMisconception(q, pickIdx) {
+    const idxAtServe = current?.idx;
+    const cacheKey = `${q._key}:${pickIdx}`;
+    const optionsStr = q.opts.map((v, i2) => `${String.fromCharCode(65 + i2)}. ${v}`).join('\n');
+    const correctText = q.opts[q.a];
+    const pickedText = q.opts[pickIdx];
+    explainCtxRef.current = { qText: q.q, optionsStr, correct: correctText, pickedText };
+    // Only surface the panel while the same card is still live — a fast
+    // continue shouldn't have last question's panel land on the next card.
+    const open = (thread, loading) => {
+      if (lastIdxRef.current === idxAtServe) setExplain({ show: true, loading, thread });
+    };
+    const cached = misconceptionCacheRef.current[cacheKey];
+    if (cached) { open([{ role: 'ai', text: cached }], false); return; }
+    open([], true);
+    try {
+      const prompt = `You are a study tutor. A student answered this MCQ incorrectly.\n\nQuestion: ${q.q}\nOptions:\n${optionsStr}\nCorrect answer: ${correctText}\nStudent chose: ${pickedText}\n\nIn 2-3 sentences: first explain why the student's choice is tempting but wrong — name the specific confusion or misconception it represents — then briefly why the correct answer is right. Be warm and direct, no filler.`;
+      const text = (await callAI(prompt, { provider: 'openrouter' })) || 'No explanation generated.';
+      misconceptionCacheRef.current[cacheKey] = text;
+      open([{ role: 'ai', text }], false);
+    } catch {
+      open([{ role: 'ai', text: 'Could not load the explanation — tap ✨ Ask AI to try again.' }], false);
+    }
+  }
+
   async function handleExplain() {
     if (!current) return;
     const q = current.q;
@@ -1085,6 +1138,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     setLocked(true);
     setHistory((h) => [...h, { q, picked: i, via: 'mcq', ok: isCorrect }]);
     resolveReviewAnswer(q, { isCorrect, optEl: appRef.current?.querySelectorAll('.opt')?.[i] });
+    if (!isCorrect) fetchMisconception(q, i);
   }
 
   function handleReviewNext() {
@@ -1178,6 +1232,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     answersRef.current = {};
     pendingCheckRef.current = null;
     setIntroStep(false);
+    masteryStartRef.current = { ...cardStates };
     reviewMissedRef.current = [];
     speedy3Ref.current = false;
     sinceMissRef.current = 0;
@@ -1254,13 +1309,37 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     const times = timesRef.current;
     const avgSec = times.length ? Math.round((times.reduce((a, b) => a + b, 0) / times.length) / 100) / 10 : 0;
     const topics = tallyTopics(runResultsRef.current);
+    // Learning-progress delta — mastery dots (0–3 per card) snapshotted at
+    // run start vs now. The visible proof the session taught something:
+    // the deck-% shift plus the human-readable graduations underneath.
+    let progress = null;
+    if (masteryStartRef.current && bank.length > 0) {
+      const beforeMap = masteryStartRef.current;
+      let dotsBefore = 0, dotsAfter = 0, maxDots = 0, masteredGained = 0, newLearned = 0;
+      for (const b of bank) {
+        if (!b?._key) continue;
+        maxDots += 3;
+        const rb = masteryDots(beforeMap[b._key]);
+        const ra = masteryDots(cardStates[b._key]);
+        dotsBefore += rb.dots; dotsAfter += ra.dots;
+        if (!rb.mastered && ra.mastered) masteredGained++;
+        if (rb.dots === 0 && ra.dots > 0) newLearned++;
+      }
+      if (maxDots > 0 && dotsAfter > dotsBefore) {
+        progress = {
+          before: Math.round((dotsBefore / maxDots) * 100),
+          after: Math.round((dotsAfter / maxDots) * 100),
+          dotsGained: dotsAfter - dotsBefore, masteredGained, newLearned,
+        };
+      }
+    }
     setEndInfo({
       topics, weakTopics: topics.filter((t) => t.total >= 2 && t.pct < 70).slice(0, 3),
       best: runBest, answered, correct: correctN, acc, avgSec,
       xp: sessionXp + clearBonus, gems: sessionGems, cleared: clearedN,
       missed: missedTotal || reviewMissedRef.current.length,
       newBest, perfect, revives: revivesUsed, deckCleared, clearBonus,
-      allMastered, masteredCount, masteredTotal,
+      allMastered, masteredCount, masteredTotal, progress,
       quote: QUOTES[Math.floor(Math.random() * QUOTES.length)],
     });
     setScreen('end');
@@ -2041,6 +2120,19 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
               <div className="end-cleared-note">All {sectionTarget} questions survived · +{endInfo.clearBonus} XP bonus — come back when cards are due, spacing makes it stick.</div>
             )}
             <div className="end-line">{endInfo.correct} of {endInfo.answered} correct · {endInfo.acc}%{endInfo.newBest ? ' · New best streak!' : ''}</div>
+
+            {endInfo.progress && (
+              <div className="end-progress">
+                <div className="end-progress-line">📈 Deck learned <b>{endInfo.progress.before}% → {endInfo.progress.after}%</b></div>
+                <div className="end-progress-sub">
+                  {[
+                    endInfo.progress.masteredGained > 0 && `🌟 ${endInfo.progress.masteredGained} card${endInfo.progress.masteredGained === 1 ? '' : 's'} mastered`,
+                    endInfo.progress.newLearned > 0 && `📖 ${endInfo.progress.newLearned} new card${endInfo.progress.newLearned === 1 ? '' : 's'} learned`,
+                    endInfo.progress.masteredGained === 0 && endInfo.progress.newLearned === 0 && `+${endInfo.progress.dotsGained} mastery steps`,
+                  ].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+            )}
 
             {endInfo.topics?.length >= 2 && (
               <div className="end-topics" aria-label="Results by topic">

@@ -1508,6 +1508,15 @@ html[data-theme="light"] .ss-root .btn-continue { color: #ffffff; }
 
 /* ---------- Results: topics + next actions ---------- */
 .ss-root .end-line{ font-size:15px; font-weight:700; color:var(--text); margin:2px 0 14px; text-align:center; }
+/* Learning-progress delta — the proof the session taught something */
+.ss-root .end-progress{
+  margin:-6px 0 14px; padding:10px 14px; border-radius:12px; text-align:center;
+  background:rgba(74,222,128,0.07); border:1px solid rgba(74,222,128,0.28);
+  animation:ssRise 0.35s 0.5s backwards;
+}
+.ss-root .end-progress-line{ font-size:13.5px; color:var(--text); }
+.ss-root .end-progress-line b{ color:var(--green); }
+.ss-root .end-progress-sub{ font-family:var(--font-mono); font-size:11px; color:var(--text-dim); margin-top:4px; }
 .ss-root .end-topics{ width:100%; padding:12px 14px; margin-bottom:14px; border-radius:16px; background:var(--app-card); border:1px solid var(--card-border,var(--app-tint-med)); text-align:left; }
 .ss-root .end-topics-h{ font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-dim); margin-bottom:8px; }
 .ss-root .end-topic{ display:grid; grid-template-columns:minmax(0,1fr) 84px 38px; align-items:center; gap:10px; padding:5px 0; font-size:13.5px; }
