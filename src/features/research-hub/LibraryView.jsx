@@ -34,6 +34,7 @@ function groupBySubject(resources, currentUserId, bookmarkedIds, bookmarkFolderM
 }
 
 const SORT_OPTIONS = [
+  { key: "attention", label: "Needs attention" },
   { key: "recent", label: "Recent" },
   { key: "name", label: "Name A–Z" },
   { key: "items", label: "Most items" },
@@ -67,6 +68,9 @@ export default function LibraryView({
   onToggleArchiveSpace,
   archivedIds = [],
   dueByFolder = {},
+  masteryByFolder = {},
+  onUpload,
+  onBrowseCommunity,
   suggestions = [],
   onReviewSuggestions,
   onDismissSuggestions,
@@ -79,7 +83,7 @@ export default function LibraryView({
 }) {
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [sortOpen, setSortOpen] = useState(false);
-  const [spaceSort, setSpaceSort] = useState("recent");
+  const [spaceSort, setSpaceSort] = useState("attention");
   // Local pins for own spaces (the backend bookmark is reserved for others' folders)
   const [ownPins, setOwnPins] = useState(() => {
     try { return new Set(JSON.parse(localStorage.getItem("mc_own_pins") || "[]")); } catch { return new Set(); }
@@ -141,7 +145,8 @@ export default function LibraryView({
 
   const sortFolders = (list) => {
     const arr = [...list];
-    if (spaceSort === "name") arr.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    if (spaceSort === "attention") arr.sort((a, b) => (dueByFolder[b.id] || 0) - (dueByFolder[a.id] || 0)); // ties keep API recency order (stable sort)
+    else if (spaceSort === "name") arr.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     else if (spaceSort === "items") arr.sort((a, b) => (((b._count?.resources || 0) + (b._count?.bookmarks || 0)) - ((a._count?.resources || 0) + (a._count?.bookmarks || 0))));
     return arr; // "recent" = API order (updatedAt desc)
   };
@@ -221,34 +226,28 @@ export default function LibraryView({
             <div className="mb-6 text-6xl">📚</div>
             <div className="mb-2 text-xl font-extrabold text-hub-text-muted">Your space is empty</div>
             <div className="mx-auto mb-8 max-w-md text-[13px] leading-relaxed text-hub-text-dim">
-              Welcome! This is your personal study circle. Here's how to get started:
+              Upload a PDF or past question and it becomes flashcards, quizzes and a review plan — in about a minute.
             </div>
-            <div className="mx-auto max-w-md space-y-3 text-left">
-              <div className="flex items-start gap-3 rounded-xl border border-hub-border bg-hub-surface p-4">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gold-dim text-sm font-bold text-gold">1</div>
-                <div>
-                  <div className="text-[13px] font-bold text-hub-text">Upload your first material</div>
-                  <div className="text-[11px] text-hub-text-dim">Tap the + button below to upload a PDF, note, or create a practice set.</div>
-                </div>
-              </div>
-              <div className="flex items-start gap-3 rounded-xl border border-hub-border bg-hub-surface p-4">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gold-dim text-sm font-bold text-gold">2</div>
-                <div>
-                  <div className="text-[13px] font-bold text-hub-text">Create a space to organize</div>
-                  <div className="text-[11px] text-hub-text-dim">Group materials by subject, level, or semester into folders.</div>
-                </div>
-              </div>
-              <div className="flex items-start gap-3 rounded-xl border border-hub-border bg-hub-surface p-4">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gold-dim text-sm font-bold text-gold">3</div>
-                <div>
-                  <div className="text-[13px] font-bold text-hub-text">Bookmark from Community</div>
-                  <div className="text-[11px] text-hub-text-dim">Find materials in the Community tab and tap ☆ to save them here.</div>
-                </div>
+            <div className="mx-auto flex max-w-md flex-col items-stretch gap-3">
+              <button
+                onClick={onUpload || onCreateFolder}
+                className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-gold-border bg-gold-dim px-6 py-8 text-gold transition-all active:scale-[0.98]"
+              >
+                <span className="text-3xl">⬆️</span>
+                <span className="text-[15px] font-bold">Upload your first material</span>
+                <span className="text-[11px] font-normal text-hub-text-dim">PDF, notes, past questions — AI does the rest</span>
+              </button>
+              <div className="flex items-center justify-center gap-4 text-[12px]">
+                {onBrowseCommunity && (
+                  <button onClick={onBrowseCommunity} className="font-semibold text-hub-text-dim underline decoration-dotted underline-offset-4 active:text-hub-text">
+                    or grab a deck from Community →
+                  </button>
+                )}
+                <button onClick={onCreateFolder} className="font-semibold text-hub-text-dim underline decoration-dotted underline-offset-4 active:text-hub-text">
+                  create an empty space
+                </button>
               </div>
             </div>
-            <button onClick={onCreateFolder} className="mt-8 rounded-lg border border-gold-border bg-gold-dim px-5 py-2.5 text-sm font-semibold text-gold transition-all active:scale-95">
-              + Create your first space
-            </button>
           </div>
         ) : (
         <>
@@ -282,6 +281,7 @@ export default function LibraryView({
                       onToggleBookmark={isOwn ? toggleOwnPin : onToggleFolderBookmark}
                       onOpenMenu={setMenuFolder}
                       dueCount={dueByFolder[folder.id] || 0}
+                      mastery={masteryByFolder[folder.id] || null}
                     />
                   );
                 })}
@@ -335,6 +335,9 @@ export default function LibraryView({
                       <div className="mc-row-body">
                         <h3>{s.subject}</h3>
                         <span className="mc-row-sub"><b>{s.resources.length}</b> item{s.resources.length === 1 ? "" : "s"} · Loose</span>
+                        {st && st.total > 0 && (
+                          <span className="mc-fill"><i style={{ width: `${Math.max(2, Math.round((st.mastered / st.total) * 100))}%` }} /></span>
+                        )}
                       </div>
                       {pct != null && <span className="mc-row-pct">{pct}%</span>}
                     </div>

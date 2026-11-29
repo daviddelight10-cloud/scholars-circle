@@ -21,6 +21,7 @@ function SpaceCard({
   onToggleBookmark,
   onOpenMenu,
   dueCount = 0,
+  mastery = null,
   archived = false,
 }) {
   // Count files only — bookmarked items saved into the space don't count
@@ -52,7 +53,18 @@ function SpaceCard({
           {folder.visibility !== "private" && (
             <> · <span className={`mc-pill ${pill.cls}`}><McIcon name={pill.icon} />{pill.label}</span></>
           )}
+          {mastery && mastery.total > 0 && (
+            <> · <b>{Math.round((mastery.mastered / mastery.total) * 100)}%</b> mastered</>
+          )}
         </span>
+        {mastery && mastery.total > 0 && (
+          <span className="mc-fill">
+            <i className="mc-fill-m" style={{ width: `${Math.max(2, Math.round((mastery.mastered / mastery.total) * 100))}%` }} />
+            {mastery.learning > 0 && (
+              <i className="mc-fill-l" style={{ width: `${Math.min(100 - Math.round((mastery.mastered / mastery.total) * 100), Math.round((mastery.learning / mastery.total) * 100))}%` }} />
+            )}
+          </span>
+        )}
       </div>
       {dueCount > 0 && !archived && (
         <span className="mc-due" title={`${dueCount} due for review`}>{dueCount} due</span>

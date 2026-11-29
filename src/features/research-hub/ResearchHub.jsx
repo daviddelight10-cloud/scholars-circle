@@ -122,6 +122,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
   const [deleteTarget, setDeleteTarget] = useState(null); // own space pending soft delete
   const [renameTarget, setRenameTarget] = useState(null); // file pending rename
   const [dueByFolder, setDueByFolder] = useState({});
+  const [masteryByFolder, setMasteryByFolder] = useState({});
   const [folderMaterials, setFolderMaterials] = useState({});
   const [suggestions, setSuggestions] = useState([]);
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -251,14 +252,16 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       const res = await fetch(API_BASE + "/api/resources/fsrs/folders", { headers: getAuthHeaders() });
       if (!res.ok) return;
       const data = await res.json();
-      const due = {}; const mats = {};
+      const due = {}; const mats = {}; const mastery = {};
       for (const f of data.folders || []) {
         if (!f.folderId) continue;
         due[f.folderId] = f.due || 0;
         mats[f.folderId] = (f.materials || []).map((m) => m.id).filter(Boolean);
+        mastery[f.folderId] = { mastered: f.mastered || 0, total: f.total || 0, learning: f.learning || 0 };
       }
       setDueByFolder(due);
       setFolderMaterials(mats);
+      setMasteryByFolder(mastery);
     } catch {}
   };
 
@@ -2323,6 +2326,9 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
           onRequestDeleteSpace={requestSpaceDelete}
           archivedIds={folders.archivedIds || []}
           dueByFolder={dueByFolder}
+          masteryByFolder={masteryByFolder}
+          onUpload={() => setShowUploadWizard(true)}
+          onBrowseCommunity={() => setActiveTab("community")}
           suggestions={suggestions}
           onReviewSuggestions={() => { setSuggestSel(suggestions.map((x) => x.id)); setSuggestOpen(true); }}
           onDismissSuggestions={dismissSuggestions}
