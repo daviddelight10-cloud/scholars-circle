@@ -18,7 +18,7 @@ import { useOverlayBackClose } from "../../hooks/useOverlayBackClose.js";
 
 import { categorizeResources } from "./lib/categorize.js";
 import FolderDetailView from "./FolderDetailView";
-import UploadWizard from "./UploadWizard";
+import UploadSheet from "./UploadSheet";
 import BookmarkSpacePicker from "./BookmarkSpacePicker";
 import CreateFolderModal from "./CreateFolderModal";
 import LibraryView from "./LibraryView.jsx";
@@ -1360,6 +1360,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     if (data.file) formData.append("file", data.file);
     if (data.description) formData.append("description", data.description);
     if (data.folderId) formData.append("folderId", data.folderId);
+    if (data.tags?.length) formData.append("tags", JSON.stringify(data.tags));
     if (userProfile?.universityId) formData.append("universityId", userProfile.universityId);
 
     // Simulate progress since fetch() doesn't support upload progress events
@@ -1865,7 +1866,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
   }, [communityFolders, profileOwner]);
 
   const uploadWizard = (
-    <UploadWizard
+    <UploadSheet
       show={showUploadWizard}
       onClose={closeUploadWizard}
       folders={folders}
@@ -1877,6 +1878,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       uploadError={uploadError}
       onClearUploadError={() => setUploadError("")}
       onCreateFolder={handleWizardCreateFolder}
+      masteryByFolder={masteryByFolder}
       resources={resources}
     />
   );
