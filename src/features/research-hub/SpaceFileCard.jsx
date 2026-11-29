@@ -88,6 +88,12 @@ export default function SpaceFileCard({
   onPractice,
   mcqProgress,
   index = 0,
+  isPinned = false,
+  onTogglePin,
+  onEditTags,
+  selecting = false,
+  selected = false,
+  onToggleSelect,
 }) {
   const mcqVariant = file.variants?.mcq;
   const prog = mcqVariant && mcqProgress ? mcqProgress[mcqVariant.id] : null;
@@ -103,27 +109,42 @@ export default function SpaceFileCard({
 
   return (
     <div
-      className="sp-row sp-fade-up"
+      className={`sp-row sp-fade-up${selecting ? " sp-row-selecting" : ""}${selected ? " sp-row-selected" : ""}`}
       style={{ animationDelay: `${Math.min(index * 40, 400)}ms` }}
       role="button"
       tabIndex={0}
-      aria-label={`Practice ${file.title}, ${label}`}
-      onClick={() => onPractice?.(file)}
+      aria-label={selecting ? `${selected ? "Deselect" : "Select"} ${file.title}` : `Practice ${file.title}, ${label}`}
+      aria-pressed={selecting ? selected : undefined}
+      onClick={() => selecting ? onToggleSelect?.(file) : onPractice?.(file)}
       onKeyDown={(e) => {
         if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
           e.preventDefault();
-          onPractice?.(file);
+          selecting ? onToggleSelect?.(file) : onPractice?.(file);
         }
       }}
     >
-      <ProgressRing pct={pct} />
+      {selecting ? (
+        <span className={`sp-sel-check${selected ? " on" : ""}`} aria-hidden="true">{selected ? "✓" : ""}</span>
+      ) : (
+        <ProgressRing pct={pct} />
+      )}
 
       <div className="sp-row-body">
         <div className="sp-row-title-row">
           <p className="sp-row-title">{file.title}</p>
+          {isPinned && <span className="sp-row-pin" title="Pinned to top">📌</span>}
           {isBookmarked && <span className="sp-row-flag" aria-label="Bookmarked">{IC.bookmark}</span>}
         </div>
         <div className="sp-row-meta">
+          {Array.isArray(file.tags) && file.tags.length > 0 && (
+            <>
+              {file.tags.slice(0, 2).map((t) => (
+                <span key={t} className={`sp-tag${t === "past-question" || t === "exam" ? " sp-tag-hot" : ""}`}>{t}</span>
+              ))}
+              {file.tags.length > 2 && <span className="sp-tag sp-tag-more">+{file.tags.length - 2}</span>}
+              <span>·</span>
+            </>
+          )}
           {(file.subject || file.courseCode) && (
             <>
               <span className="sub">{file.subject || file.courseCode}</span><span>·</span>
@@ -138,6 +159,7 @@ export default function SpaceFileCard({
         </div>
       </div>
 
+      {!selecting && (
       <FileMenu
         file={file}
         isBookmarked={isBookmarked}
@@ -147,8 +169,12 @@ export default function SpaceFileCard({
         onDelete={onDelete}
         canDelete={canDelete}
         onRename={onRename}
-        extraItems={onMove ? [{ label: "Move to…", onClick: onMove }] : []}
-      />
+        extraItems={[
+          ...(onTogglePin ? [{ label: isPinned ? "Unpin" : "📌 Pin to top", onClick: () => onTogglePin(file) }] : []),
+          ...(onEditTags ? [{ label: "🏷 Tags", onClick: () => onEditTags(file) }] : []),
+          ...(onMove ? [{ label: "Move to…", onClick: onMove }] : []),
+        ]}
+      />)}
     </div>
   );
 }

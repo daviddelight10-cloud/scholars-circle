@@ -5,7 +5,7 @@ import { fetchWithAuth } from "../../lib/authToken.js";
 import { createLiveRoom, getMaterialLives } from "../live-quiz/liveQuizApi.js";
 import { LiveJoinSheet } from "../live-quiz/LiveJoinSheet.jsx";
 
-import { listFolders, listCommunityFolders, createFolder, getFolder, deleteFolder as apiDeleteFolder, restoreFolder as apiRestoreFolder, purgeFolder as apiPurgeFolder, getRecycleBin, bookmarkFolder as apiBookmarkFolder, unbookmarkFolder as apiUnbookmarkFolder, updateFolder as apiUpdateFolder, updateFolderBookmark as apiUpdateFolderBookmark, archiveFolder as apiArchiveFolder, unarchiveFolder as apiUnarchiveFolder, getArchiveSuggestions, moveResource as apiMoveResource } from "../../lib/foldersApi";
+import { listFolders, listCommunityFolders, createFolder, getFolder, deleteFolder as apiDeleteFolder, restoreFolder as apiRestoreFolder, purgeFolder as apiPurgeFolder, getRecycleBin, bookmarkFolder as apiBookmarkFolder, unbookmarkFolder as apiUnbookmarkFolder, updateFolder as apiUpdateFolder, updateFolderBookmark as apiUpdateFolderBookmark, archiveFolder as apiArchiveFolder, unarchiveFolder as apiUnarchiveFolder, getArchiveSuggestions, moveResource as apiMoveResource, batchResources as apiBatchResources, updateResource as apiUpdateResource } from "../../lib/foldersApi";
 import { submitReport } from "../../lib/reportsApi.js";
 import { getMyProfile } from "../../lib/profileApi.js";
 import { setUserDepartment } from "../../lib/departments.js";
@@ -793,16 +793,68 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     const file = moveTarget;
     setMoveTarget(null);
     if (!file) return;
-    try {
-      await apiMoveResource(file.id, folderId);
-      showToast(folderId ? "Moved to space" : "Moved out of space", { icon: "check" });
+    const refresh = () => {
       if (activeFolder) fetchFolderDetail(activeFolder);
       fetchResources();
       fetchFolders();
       fetchFsrsFolders();
       fetchFsrsStats();
+    };
+    // Batch move — one server round trip for the whole selection
+    if (file.batch) {
+      try {
+        const res = await apiBatchResources(file.ids, "move", folderId);
+        showToast(
+          res.skipped > 0
+            ? `Moved ${res.done} — ${res.skipped} skipped (not yours)`
+            : `Moved ${res.done} file${res.done === 1 ? "" : "s"} ✓`,
+          { icon: "check" }
+        );
+        refresh();
+      } catch (err) {
+        showToast(err.message || "Failed to move materials");
+      }
+      return;
+    }
+    try {
+      await apiMoveResource(file.id, folderId);
+      showToast(folderId ? "Moved to space" : "Moved out of space", { icon: "check" });
+      refresh();
     } catch (err) {
       showToast(err.message || "Failed to move material");
+    }
+  };
+
+  // Save tags onto one or many files — small N, client loop is fine
+  const handleSaveTags = async (files, tags) => {
+    try {
+      await Promise.all(files.map((f) => apiUpdateResource(f.id, { tags })));
+      showToast(files.length === 1 ? "Tags saved ✓" : `Tags saved on ${files.length} files ✓`, { icon: "check" });
+      // Update in place so the chips/filter row react immediately
+      const ids = new Set(files.map((f) => f.id));
+      setResources((prev) => prev.map((r) => (ids.has(r.id) ? { ...r, tags } : r)));
+      if (activeFolder) fetchFolderDetail(activeFolder);
+    } catch (err) {
+      showToast(err.message || "Failed to save tags");
+    }
+  };
+
+  // Batch delete from selection mode — same single-round-trip endpoint
+  const handleBatchDelete = async (ids) => {
+    try {
+      const res = await apiBatchResources(ids, "delete");
+      showToast(
+        res.skipped > 0
+          ? `Deleted ${res.done} — ${res.skipped} skipped (not yours)`
+          : `Deleted ${res.done} file${res.done === 1 ? "" : "s"}`,
+        { icon: "trash" }
+      );
+      if (activeFolder) fetchFolderDetail(activeFolder);
+      fetchResources();
+      fetchFsrsFolders();
+      fetchFsrsStats();
+    } catch (err) {
+      showToast(err.message || "Failed to delete materials");
     }
   };
 
@@ -2219,6 +2271,9 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
         onDeleteResource={handleDeleteResource}
         onRenameResource={handleRenameResource}
         onMoveResource={(file) => setMoveTarget(file)}
+        onBatchMove={(ids) => setMoveTarget({ batch: true, ids, title: `${ids.length} files` })}
+        onBatchDelete={handleBatchDelete}
+        onSaveTags={handleSaveTags}
         canDeleteFile={canDeleteFile}
         onStartStudying={(topicCtx) => {
           const detail = {

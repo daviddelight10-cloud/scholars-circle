@@ -4,6 +4,8 @@ import LoadingState from "./LoadingState";
 import EmbeddedRoadmapView from "../../components/home/EmbeddedRoadmapView";
 import SpaceFileCard from "./SpaceFileCard.jsx";
 import PracticeSheet from "./PracticeSheet.jsx";
+import { getPins, togglePin, prunePins } from "./filePins.js";
+import TagEditor from "./TagEditor.jsx";
 import { useOverlayBackClose } from "../../hooks/useOverlayBackClose.js";
 
 export default function FolderDetailView({
@@ -17,16 +19,74 @@ export default function FolderDetailView({
   onStartStudying,
   onGuidedStudy, onDeleteResource, canDeleteFile, preparingStudy, onRenameResource, onMoveResource,
   onGoLive, goingLive, onSetCourseCode, onJoinLive,
+  onBatchMove, onBatchDelete, onSaveTags,
 }) {
   const [sheetFile, setSheetFile] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [fileSearch, setFileSearch] = useState("");
+  const [pins, setPins] = useState([]);
+  const [selected, setSelected] = useState(null); // null = off, Set = selection mode
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [tagTarget, setTagTarget] = useState(null); // array of files in the tag editor
+  const [tagBusy, setTagBusy] = useState(false);
+  const [activeTag, setActiveTag] = useState(null); // tag filter chip
   const menuRef = useRef(null);
+
+  // Tag vocabulary in this folder — feeds autocomplete convergence + filter chips
+  const tagVocabulary = useMemo(() => {
+    const counts = new Map();
+    for (const key of ["materials", "mcqs", "summaries", "flashcards"]) {
+      for (const f of folderCategorized?.[key] || []) {
+        for (const t of f.tags || []) counts.set(t, (counts.get(t) || 0) + 1);
+      }
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t);
+  }, [folderCategorized]);
+
+  const handleSaveTags = async (tags) => {
+    if (!tagTarget?.length) return;
+    setTagBusy(true);
+    try {
+      await onSaveTags?.(tagTarget, tags);
+      setTagTarget(null);
+    } finally {
+      setTagBusy(false);
+    }
+  };
+
+  const selectionMode = selected !== null;
+  const toggleSelect = (file) => {
+    setSelected((prev) => {
+      if (!prev) return prev;
+      const next = new Set(prev);
+      if (next.has(file.id)) next.delete(file.id);
+      else next.add(file.id);
+      return next;
+    });
+  };
+  const exitSelection = () => { setSelected(null); setConfirmingDelete(false); };
+
+  // Leaving the folder or switching tabs exits selection mode
+  useEffect(() => { exitSelection(); }, [folderDetail?.id, activeFolderTab]);
+
+  // Load this folder's pins and prune ids that no longer exist in it
+  useEffect(() => {
+    if (!folderDetail?.id) { setPins([]); return; }
+    const valid = new Set((folderCategorized?.materials || []).map((f) => f.id));
+    setPins(valid.size ? prunePins(folderDetail.id, valid) : getPins(folderDetail.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folderDetail?.id, folderCategorized]);
+
+  const handleTogglePin = (file) => {
+    if (!folderDetail?.id || !file?.id) return;
+    setPins(togglePin(folderDetail.id, file.id));
+  };
 
   // Device/browser back: close an open practice sheet/menu first, else leave
   // the folder view — the folder sits between the hub and its overlays in the
   // history stack so back steps out one level at a time.
   useOverlayBackClose(() => {
+    if (selectionMode) { exitSelection(); return; }
     if (sheetFile) { setSheetFile(null); return; }
     if (menuOpen) { setMenuOpen(false); return; }
     onClose?.();
@@ -61,15 +121,28 @@ export default function FolderDetailView({
   }, [folderCategorized]);
 
   const files = useMemo(() => {
+    // Pinned files float to the top in pin order; the rest keep API order
+    const sorted = pins.length
+      ? [...allFiles].sort((a, b) => {
+          const ai = pins.indexOf(a.id);
+          const bi = pins.indexOf(b.id);
+          if (ai >= 0 && bi >= 0) return ai - bi;
+          if (ai >= 0) return -1;
+          if (bi >= 0) return 1;
+          return 0;
+        })
+      : allFiles;
+    let out = sorted;
+    if (activeTag) out = out.filter((f) => (f.tags || []).includes(activeTag));
     const q = fileSearch.trim().toLowerCase();
-    if (!q) return allFiles;
-    return allFiles.filter((f) =>
+    if (!q) return out;
+    return out.filter((f) =>
       (f.title || "").toLowerCase().includes(q) ||
       (f.fileName || "").toLowerCase().includes(q) ||
       (f.subject || "").toLowerCase().includes(q) ||
       (f.courseCode || "").toLowerCase().includes(q)
     );
-  }, [allFiles, fileSearch]);
+  }, [allFiles, fileSearch, pins, activeTag]);
 
   const allMcqIds = (folderCategorized.allMcqResources || []).map((r) => r.id);
   const generatingFile = generatingId ? allFiles.find((f) => f.id === generatingId) : null;
@@ -172,6 +245,8 @@ export default function FolderDetailView({
                       menuItem("� Adaptive drill", () => onAdaptiveDrill?.(allMcqIds))}
                     {allFiles.length > 0 &&
                       menuItem("🎓 Mock exam", () => onExamSimulation?.(allFiles))}
+                    {allFiles.length > 0 &&
+                      menuItem("☑ Select files", () => setSelected(new Set()))}
                     {folderIsOwner &&
                       menuItem("🗑 Delete folder", () => onDeleteFolder(folderDetail.id), { danger: true })}
                 </div>
@@ -260,6 +335,25 @@ export default function FolderDetailView({
           </div>
         )}
 
+        {/* Tag filter chips — appear only when the folder has tagged files */}
+        {tab !== "topics" && tagVocabulary.length > 0 && (
+          <div className="mt-2 flex gap-1.5 overflow-x-auto px-5 pb-1 md:px-8 lg:px-12" style={{ scrollbarWidth: "none" }}>
+            {tagVocabulary.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setActiveTag((cur) => (cur === t ? null : t))}
+                className={`sp-tagfilter${activeTag === t ? " active" : ""}${t === "past-question" || t === "exam" ? " hot" : ""}`}
+              >
+                {t === "past-question" ? "📋 " : ""}{t}
+              </button>
+            ))}
+            {activeTag && (
+              <button type="button" onClick={() => setActiveTag(null)} className="sp-tagfilter clear">✕ clear</button>
+            )}
+          </div>
+        )}
+
         {/* Files grid */}
         {tab !== "topics" && (
           <div className="mt-4 grid grid-cols-1 gap-2 px-5 md:grid-cols-2 md:px-8 lg:px-12 xl:grid-cols-3">
@@ -281,6 +375,12 @@ export default function FolderDetailView({
                   onPractice={(f) => f?.contentType === "exam" ? onOpen?.(f.shareToken) : setSheetFile(f)}
                   mcqProgress={mcqProgress}
                   index={i}
+                  isPinned={pins.includes(file.id)}
+                  onEditTags={(f) => setTagTarget([f])}
+                  onTogglePin={handleTogglePin}
+                  selecting={selectionMode}
+                  selected={selected?.has(file.id)}
+                  onToggleSelect={toggleSelect}
                 />
               ))
             ) : fileSearch ? (
@@ -332,8 +432,58 @@ export default function FolderDetailView({
         )}
       </div>
 
+      {/* Selection action bar — batch move/delete without leaving the grid */}
+      {selectionMode && (
+        <div className="sp-selbar" role="toolbar" aria-label="Selection actions">
+          {confirmingDelete ? (
+            <>
+              <span className="sp-selbar-count">Delete {selected.size} file{selected.size === 1 ? "" : "s"}?</span>
+              <button
+                className="sp-selbar-btn danger"
+                onClick={() => { onBatchDelete?.([...selected]); exitSelection(); }}
+              >
+                Yes, delete
+              </button>
+              <button className="sp-selbar-btn" onClick={() => setConfirmingDelete(false)}>Cancel</button>
+            </>
+          ) : (
+            <>
+              <span className="sp-selbar-count">{selected.size} selected</span>
+              <button
+                className="sp-selbar-btn"
+                disabled={!selected.size}
+                onClick={() => { onBatchMove?.([...selected]); exitSelection(); }}
+              >
+                📁 Move
+              </button>
+              <button
+                className="sp-selbar-btn"
+                disabled={!selected.size}
+                onClick={() => { setTagTarget(files.filter((f) => selected.has(f.id))); exitSelection(); }}
+              >
+                🏷 Tag
+              </button>
+              <button
+                className="sp-selbar-btn danger"
+                disabled={!selected.size}
+                onClick={() => setConfirmingDelete(true)}
+              >
+                🗑 Delete
+              </button>
+              <button
+                className="sp-selbar-btn"
+                onClick={() => setSelected((prev) => new Set(prev && prev.size === files.length ? [] : files.map((f) => f.id)))}
+              >
+                {selected.size === files.length ? "None" : "All"}
+              </button>
+              <button className="sp-selbar-btn" onClick={exitSelection}>Done</button>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Drive-style upload FAB — uploads land in this folder */}
-      {folderDetail && (
+      {folderDetail && !selectionMode && (
         <button
           className="sp-uploadfab"
           onClick={() => onUploadToFolder(folderDetail.id)}
@@ -419,6 +569,22 @@ export default function FolderDetailView({
             </button>
           )}
         </div>
+      )}
+
+      {tagTarget && (
+        <TagEditor
+          files={tagTarget}
+          initialTags={
+            tagTarget.length === 1
+              ? (tagTarget[0].tags || [])
+              // batch mode: prefill with the tags every selected file shares
+              : tagTarget.reduce((acc, f) => acc.filter((t) => (f.tags || []).includes(t)), tagTarget[0]?.tags || [])
+          }
+          vocabulary={tagVocabulary}
+          busy={tagBusy}
+          onSave={handleSaveTags}
+          onClose={() => setTagTarget(null)}
+        />
       )}
 
       {uploadModal}

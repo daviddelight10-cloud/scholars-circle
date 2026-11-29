@@ -2957,11 +2957,83 @@ router.post("/:id/move", requireAuth, async (req, res) => {
   }
 });
 
+// POST /api/resources/batch - Move or delete many resources in one request.
+// Built for flaky connections: the server loops internally instead of the
+// client making N sequential round trips. Per-id results come back so the
+// client can report partial skips honestly.
+router.post("/batch", requireAuth, async (req, res) => {
+  try {
+    const userId = req.user.sub;
+    const { ids, action } = req.body || {};
+    const folderId = req.body?.folderId || null;
+
+    if (!Array.isArray(ids) || !ids.length || ids.length > 100) {
+      return res.status(400).json({ error: "ids must be an array of 1-100 resource ids" });
+    }
+    if (!["move", "delete"].includes(action)) {
+      return res.status(400).json({ error: "action must be move or delete" });
+    }
+
+    if (action === "move" && folderId) {
+      const folder = await prisma.folder.findUnique({ where: { id: folderId }, select: { ownerId: true, deletedAt: true, visibility: true } });
+      if (!folder || folder.deletedAt) return res.status(404).json({ error: "Folder not found" });
+      if (folder.ownerId !== userId && folder.visibility !== "link") {
+        return res.status(403).json({ error: "You can't add materials to that folder" });
+      }
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    const isTeacher = user?.role === "TEACHER" || user?.role === "LECTURER";
+
+    const resources = await prisma.resource.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, uploadedBy: true, storagePath: true },
+    });
+    const byId = new Map(resources.map((r) => [r.id, r]));
+
+    const results = {};
+    for (const id of ids) {
+      const resource = byId.get(id);
+      if (!resource) { results[id] = "skipped"; continue; }
+      try {
+        if (action === "delete") {
+          if (resource.uploadedBy !== userId && !isTeacher) { results[id] = "skipped"; continue; }
+          if (resource.storagePath) await deleteFile(resource.storagePath);
+          await prisma.resource.delete({ where: { id } });
+          results[id] = "ok";
+        } else {
+          // move — mirror the single-move semantics: owners move the resource,
+          // bookmarkers re-point their own bookmark
+          if (resource.uploadedBy === userId) {
+            await prisma.resource.update({ where: { id }, data: { folderId } });
+            results[id] = "ok";
+          } else {
+            const existing = await prisma.resourceBookmark.findUnique({ where: { resourceId_userId: { resourceId: id, userId } } });
+            if (!existing) { results[id] = "skipped"; continue; }
+            await prisma.resourceBookmark.update({ where: { id: existing.id }, data: { folderId } });
+            results[id] = "ok";
+          }
+        }
+      } catch (err) {
+        console.error(`Batch ${action} failed for ${id}:`, err);
+        results[id] = "error";
+      }
+    }
+
+    const done = Object.values(results).filter((r) => r === "ok").length;
+    const skipped = Object.values(results).filter((r) => r === "skipped").length;
+    res.json({ results, done, skipped });
+  } catch (error) {
+    console.error("Error in batch resource operation:", error);
+    res.status(500).json({ error: "Batch operation failed" });
+  }
+});
+
 // PATCH /api/resources/:id - Update resource (uploader or teacher/lecturer)
 router.patch("/:id", requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    const { title, subject, description, isPremium, department, level, semester, departmentIds, mcqData, universityId, linkShared } = req.body;
+    const { title, subject, description, isPremium, department, level, semester, departmentIds, mcqData, universityId, linkShared, tags } = req.body;
 
     const resource = await prisma.resource.findUnique({
       where: { id },
@@ -3006,11 +3078,24 @@ router.patch("/:id", requireAuth, async (req, res) => {
       }
     }
 
+    // Tags: array of short lowercase strings; also accepts a JSON string (multipart clients)
+    let parsedTags = undefined;
+    if (tags !== undefined) {
+      let arr = tags;
+      if (typeof arr === "string") { try { arr = JSON.parse(arr); } catch { arr = null; } }
+      if (!Array.isArray(arr)) return res.status(400).json({ error: "tags must be an array" });
+      parsedTags = arr
+        .map((t) => String(t || "").trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "").slice(0, 32))
+        .filter(Boolean)
+        .slice(0, 12);
+    }
+
     const updated = await prisma.resource.update({
       where: { id },
       data: {
         ...(title && { title }),
         ...(subject && { subject }),
+        ...(parsedTags !== undefined && { tags: parsedTags }),
         ...(description !== undefined && { description }),
         ...(isPremium !== undefined && { isPremium: isPremium === "true" }),
         ...(department !== undefined && { department }),

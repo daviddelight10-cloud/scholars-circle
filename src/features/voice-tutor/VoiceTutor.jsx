@@ -49,6 +49,7 @@ export default function VoiceTutor({ preselectedResourceId = null, onExit, onSes
   const [showVoicePicker, setShowVoicePicker] = useState(false);
   const [showDocPicker, setShowDocPicker] = useState(false);
   const [docSearch, setDocSearch] = useState("");
+  const [docTag, setDocTag] = useState(null);
   const docPickerRef = useRef(null);
   const [orbSize, setOrbSize] = useState(220);
 
@@ -170,9 +171,13 @@ export default function VoiceTutor({ preselectedResourceId = null, onExit, onSes
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [showDocPicker]);
 
-  const filteredResources = resources.filter((r) =>
-    (r.title || "").toLowerCase().includes(docSearch.toLowerCase())
-  );
+  // Tag vocabulary across the user's documents — powers the picker filter chips
+  const docTagVocabulary = [...new Set(resources.flatMap((r) => r.tags || []))].sort();
+
+  const filteredResources = resources.filter((r) => {
+    if (docTag && !(r.tags || []).includes(docTag)) return false;
+    return (r.title || "").toLowerCase().includes(docSearch.toLowerCase());
+  });
 
   const getFileType = (r) => {
     const ext = (r.contentType || r.fileName || "").toLowerCase().split(".").pop();
@@ -313,6 +318,26 @@ export default function VoiceTutor({ preselectedResourceId = null, onExit, onSes
                         autoFocus
                       />
                     </div>
+
+                    {docTagVocabulary.length > 0 && (
+                      <div style={{ display: "flex", gap: 6, overflowX: "auto", padding: "8px 12px 4px", scrollbarWidth: "none" }}>
+                        {docTagVocabulary.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setDocTag((cur) => (cur === t ? null : t))}
+                            style={{
+                              flexShrink: 0, padding: "4px 11px", borderRadius: 999, fontSize: 11, fontWeight: 700, cursor: "pointer",
+                              border: docTag === t ? "1px solid #F5A623" : "1px solid rgba(255,255,255,0.12)",
+                              background: docTag === t ? "#F5A623" : "transparent",
+                              color: docTag === t ? "#1A1300" : "rgba(255,255,255,0.6)",
+                            }}
+                          >
+                            {t === "past-question" ? "📋 " : ""}{t}
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="sc-vt-doc-list">
                       {filteredResources.length === 0 ? (

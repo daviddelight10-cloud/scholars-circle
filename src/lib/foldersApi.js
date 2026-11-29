@@ -191,3 +191,30 @@ export async function getPendingResources(folderId) {
   }
   return res.json();
 }
+
+// Batch move/delete — one round trip, server loops internally.
+// Returns { results: {id: "ok"|"skipped"|"error"}, done, skipped }.
+export async function batchResources(ids, action, folderId = null) {
+  const res = await authFetch(`${API_BASE}/api/resources/batch`, {
+    method: "POST",
+    body: JSON.stringify({ ids, action, folderId }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `Batch ${action} failed`);
+  }
+  return res.json();
+}
+
+// Edit resource metadata — currently used for tags.
+export async function updateResource(resourceId, fields) {
+  const res = await authFetch(`${API_BASE}/api/resources/${resourceId}`, {
+    method: "PATCH",
+    body: JSON.stringify(fields),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || "Failed to update material");
+  }
+  return res.json();
+}
