@@ -27,16 +27,16 @@ const D = {
   card:   "var(--app-card)",
   bar:    "var(--app-surface)",
   accent: "var(--app-card2)",
-  border: "#FFD700",
+  border: "var(--app-accent)",
   line:   "var(--app-tint-med)",
   line2:  "var(--app-tint-soft)",
   text:   "var(--app-text)",
   muted:  "var(--app-dim)",
   hint:   "#646E84",
-  faint:  "#2A3242",
+  faint:  "var(--app-tint-med)",
   green:  "#3DD68C",
   red:    "#FF5470",
-  amber:  "#F5A623",
+  amber:  "var(--app-amber-text)",
 };
 
 const STYLES = `
@@ -538,11 +538,11 @@ function Btn({ children, onClick, variant = "primary", disabled, style: extra })
     ...extra,
   };
   const variants = {
-    primary:  { background: D.accent, border:`0.5px solid ${D.border}`, color:"#FFD700" },
+    primary:  { background: D.accent, border:`0.5px solid ${D.border}`, color: "var(--app-accent)" },
     ghost:    { background:"transparent", border:`0.5px solid ${D.line}`, color:D.muted },
     red:      { background:"var(--c-1a0808)", border:"0.5px solid var(--c-4a1010)", color:"var(--c-ef9a9a)" },
     green:    { background:"var(--c-0a1f10)", border:"0.5px solid var(--c-1a4a25)", color:"var(--c-81c784)" },
-    yellow:   { background:"rgba(255,215,0,0.08)", border:"0.5px solid rgba(255,215,0,0.35)", color:"#FFD700" },
+    yellow:   { background:"var(--app-accent-soft)", border:"0.5px solid var(--app-accent-line)", color: "var(--app-accent)" },
   };
   return (
     <button onClick={disabled ? undefined : onClick} style={{ ...base, ...variants[variant] }}
@@ -557,11 +557,11 @@ function SectionCard({ section, index, status, isNext, onStudy }) {
   const icon = status === "mastered" ? "★" : status === "solid" ? "✓" : status === "fuzzy" ? "~" : index + 1;
   const isFuzzy = status === "fuzzy";
   const studied = !!status;
-  const statusBg = isFuzzy ? "rgba(245,166,35,0.06)" : studied ? "rgba(255,215,0,0.05)" : D.card;
-  const statusBorder = isFuzzy ? "rgba(245,166,35,0.35)" : studied ? "rgba(255,215,0,0.3)" : D.line;
-  const dotBg = isFuzzy ? "rgba(245,166,35,0.14)" : studied ? "rgba(255,215,0,0.12)" : D.faint;
+  const statusBg = isFuzzy ? "rgba(245,166,35,0.06)" : studied ? "var(--app-accent-soft)" : D.card;
+  const statusBorder = isFuzzy ? "rgba(245,166,35,0.35)" : studied ? "var(--app-accent-line)" : D.line;
+  const dotBg = isFuzzy ? "rgba(245,166,35,0.14)" : studied ? "var(--app-accent-soft)" : D.faint;
   const dotBorder = isFuzzy ? D.amber : studied ? D.border : "var(--app-tint-med)";
-  const dotColor = isFuzzy ? D.amber : studied ? "#FFD700" : D.muted;
+  const dotColor = isFuzzy ? D.amber : studied ? "var(--app-accent)" : D.muted;
   return (
     <div className="gs-animate" style={{
       display:"flex", alignItems:"center", gap:12,
@@ -612,10 +612,10 @@ function CheckCard({ check, index, total, selected, wrongPicks, onAnswer }) {
   return (
     <div className="gs-pop" style={{
       background: D.card,
-      border:`0.5px solid ${answered ? (correct ? "rgba(61,214,140,0.4)" : "rgba(255,84,112,0.4)") : "rgba(255,215,0,0.25)"}`,
+      border:`0.5px solid ${answered ? (correct ? "rgba(61,214,140,0.4)" : "rgba(255,84,112,0.4)") : "var(--app-accent-line)"}`,
       borderRadius:14, padding:"13px 15px", margin:"4px 0 18px",
     }}>
-      <div style={{ fontSize:9, color:"#FFD700", fontWeight:700, letterSpacing:"0.08em", textTransform:"uppercase", fontFamily:"Manrope,sans-serif", marginBottom:7 }}>
+      <div style={{ fontSize:9, color: "var(--app-accent)", fontWeight:700, letterSpacing:"0.08em", textTransform:"uppercase", fontFamily:"Manrope,sans-serif", marginBottom:7 }}>
         ⚡ Quick check{total > 1 ? ` ${index + 1} of ${total}` : ""}
       </div>
       <div style={{ fontSize:13, fontWeight:600, color:D.text, lineHeight:1.55, fontFamily:"Manrope,sans-serif", marginBottom:10 }}>
@@ -681,7 +681,7 @@ function ShortAnswerCard({ check, index, total, result, checking, onSubmit, onRe
   const good = settled && (result.verdict === "correct" || result.verdict === "close");
   const wrong = settled && result.verdict === "wrong";
   const revealed = settled && result.verdict === "revealed";
-  const border = !settled ? "rgba(255,215,0,0.25)"
+  const border = !settled ? "var(--app-accent-line)"
     : good ? "rgba(61,214,140,0.4)"
     : "rgba(255,84,112,0.4)";
   return (
@@ -690,7 +690,7 @@ function ShortAnswerCard({ check, index, total, result, checking, onSubmit, onRe
       border: `0.5px solid ${border}`,
       borderRadius: 14, padding: "13px 15px", margin: "4px 0 6px",
     }}>
-      <div style={{ fontSize: 9, color: "#FFD700", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "Manrope,sans-serif", marginBottom: 7 }}>
+      <div style={{ fontSize: 9, color: "var(--app-accent)", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", fontFamily: "Manrope,sans-serif", marginBottom: 7 }}>
         ⚡ Quick check{total > 1 ? ` ${index + 1} of ${total}` : ""} · type your answer
       </div>
       <div style={{ fontSize: 13, fontWeight: 600, color: D.text, lineHeight: 1.55, fontFamily: "Manrope,sans-serif", marginBottom: 10 }}>
@@ -1429,9 +1429,9 @@ export default function GuidedStudy({ aiConfig, initialTopic = "", startMode = "
 
   const xpChip = sessionXP > 0 && (
     <span style={{
-      fontSize:11, fontWeight:700, color:"#FFD700", fontFamily:"Manrope,sans-serif",
+      fontSize:11, fontWeight:700, color: "var(--app-accent)", fontFamily:"Manrope,sans-serif",
       padding:"3px 9px", borderRadius:999,
-      background:"rgba(255,215,0,0.08)", border:"0.5px solid rgba(255,215,0,0.3)",
+      background:"var(--app-accent-soft)", border:"0.5px solid var(--app-accent-line)",
     }}>
       ⚡ +{sessionXP} XP
     </span>
@@ -1617,7 +1617,7 @@ export default function GuidedStudy({ aiConfig, initialTopic = "", startMode = "
 
       {studiedCount > 0 && studiedCount / roadmap.sections.length >= 0.5 && (
         <div className="gs-pop" style={{
-          fontSize:11, fontWeight:600, color:"#FFD700", fontFamily:"Manrope,sans-serif",
+          fontSize:11, fontWeight:600, color: "var(--app-accent)", fontFamily:"Manrope,sans-serif",
           textAlign:"center", margin:"-6px 0 12px",
         }}>
           {studiedCount === roadmap.sections.length
@@ -1712,7 +1712,7 @@ export default function GuidedStudy({ aiConfig, initialTopic = "", startMode = "
                 onClick={() => onViewSource(srcRef.token, srcRef.page)}
                 title="Open the source document at this section's page"
                 style={{
-                  flexShrink:0, background:"rgba(255,215,0,0.08)", border:"0.5px solid rgba(255,215,0,0.3)",
+                  flexShrink:0, background:"var(--app-accent-soft)", border:"0.5px solid var(--app-accent-line)",
                   borderRadius:999, padding:"4px 11px", cursor:"pointer",
                   fontSize:10, fontWeight:600, color:"var(--c-e8d9a0)", fontFamily:"Manrope,sans-serif",
                 }}
@@ -1739,11 +1739,11 @@ export default function GuidedStudy({ aiConfig, initialTopic = "", startMode = "
               <>
                 {sectionData.tldr && (
                   <div className="gs-animate" style={{
-                    background:"rgba(255,215,0,0.06)", border:"0.5px solid rgba(255,215,0,0.3)",
+                    background:"var(--app-accent-soft)", border:"0.5px solid var(--app-accent-line)",
                     borderRadius:12, padding:"10px 14px", marginBottom:14,
                     fontSize:12, color:"var(--c-e8d9a0)", lineHeight:1.6, fontFamily:"Manrope,sans-serif",
                   }}>
-                    <span style={{ fontWeight:700, color:"#FFD700", fontSize:10, letterSpacing:"0.08em" }}>TL;DR — </span>
+                    <span style={{ fontWeight:700, color: "var(--app-accent)", fontSize:10, letterSpacing:"0.08em" }}>TL;DR — </span>
                     <MarkdownText plain>{sectionData.tldr}</MarkdownText>
                   </div>
                 )}
@@ -1754,7 +1754,7 @@ export default function GuidedStudy({ aiConfig, initialTopic = "", startMode = "
                       <div key={ci} className="gs-animate" style={{ marginBottom:4 }}>
                         {chunk.heading && (
                           <div style={{
-                            fontSize:13, fontWeight:700, color:"#FFD700",
+                            fontSize:13, fontWeight:700, color: "var(--app-accent)",
                             fontFamily:"Syne,sans-serif", marginBottom:6, marginTop: ci > 0 ? 8 : 0,
                           }}>
                             <MarkdownText plain>{chunk.heading}</MarkdownText>
@@ -1766,10 +1766,10 @@ export default function GuidedStudy({ aiConfig, initialTopic = "", startMode = "
                         {chunk.diagram && <DiagramFigure query={chunk.diagram} />}
                         {chunk.example && (
                           <div className="gs-animate" style={{
-                            background:"rgba(255,215,0,0.05)", border:"0.5px solid rgba(255,215,0,0.2)",
+                            background:"var(--app-accent-soft)", border:"0.5px solid var(--app-accent-line)",
                             borderRadius:12, padding:"10px 14px", margin:"2px 0 14px",
                           }}>
-                            <div style={{ fontSize:9, color:"#FFD700", fontWeight:700, letterSpacing:"0.08em", fontFamily:"Manrope,sans-serif", marginBottom:6 }}>💡 EXAMPLE</div>
+                            <div style={{ fontSize:9, color: "var(--app-accent)", fontWeight:700, letterSpacing:"0.08em", fontFamily:"Manrope,sans-serif", marginBottom:6 }}>💡 EXAMPLE</div>
                             <div style={{ fontSize:13, color:"var(--app-text)", lineHeight:1.7, fontFamily:"Manrope,sans-serif" }}>
                               <MarkdownText theme="gold">{chunk.example}</MarkdownText>
                             </div>
@@ -2025,7 +2025,7 @@ export default function GuidedStudy({ aiConfig, initialTopic = "", startMode = "
               flex:1, minWidth:80, background:D.card, border:`0.5px solid ${D.line}`,
               borderRadius:14, padding:"13px 10px", textAlign:"center",
             }}>
-              <div style={{ fontSize:20, fontWeight:800, color:"#FFD700", fontFamily:"Syne,sans-serif" }}>{big}</div>
+              <div style={{ fontSize:20, fontWeight:800, color: "var(--app-accent)", fontFamily:"Syne,sans-serif" }}>{big}</div>
               <div style={{ fontSize:9, color:D.hint, textTransform:"uppercase", letterSpacing:"0.06em", fontFamily:"Manrope,sans-serif", marginTop:3 }}>{small}</div>
             </div>
           ))}

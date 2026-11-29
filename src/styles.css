@@ -44,6 +44,9 @@ html {
   /* Warm warning text (flags, "unanswered" nudges, explanations) — soft
      peach on dark, deep amber on light cream. */
   --app-warm-text: #ffab91;
+  /* Amber status text (fuzzy/needs-work markers) — bright amber on dark,
+     deep amber on light cream. */
+  --app-amber-text: #f5a623;
   --app-green: #3ddc84;
   --app-red: #ff5d6c;
   --app-blue: #4F8EF7;
@@ -144,6 +147,7 @@ html[data-theme="light"] {
   --app-accent-soft: rgba(176,141,10,0.12);
   --app-accent-line: rgba(176,141,10,0.35);
   --app-warm-text: #b4530a;
+  --app-amber-text: #92610a;
   --app-green: #159c63;
   --app-red: #d92d20;
   --app-blue: #2563eb;

@@ -8,6 +8,7 @@ import { fetchTranscript, formatTime } from "./AITutor/youtubeApi.js";
 import { resolvePractice, buildAppCatalog, APP_FEATURES, buildDocCatalog, findResources, searchDocuments, hasDocIntent, resolveMcqPractice, authHeaders, docTypeMeta } from "./AITutor/appKnowledge.js";
 import GuidedStudy from "./GuidedStudy";
 import MarkdownText from "../components/MarkdownText.jsx";
+import AiOrb from "../components/AiOrb.jsx";
 import { API_BASE, FREE_TIER_LIMITS } from "../lib/constants";
 import { canUse, consume } from "../lib/freeTier.js";
 import { listFolders, createFolder } from "../lib/foldersApi";
@@ -515,12 +516,7 @@ function AIMessageBubble({ data, onStartPractice, onStartExam, onFollowUp, onOpe
       <style>{`@keyframes scSlideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}`}</style>
 
       <div style={{ display: "flex", gap: 9, alignItems: "flex-start" }}>
-        <div style={{
-          width: 28, height: 28, borderRadius: 9, flexShrink: 0, marginTop: 2,
-          background: D.accent, border: `0.5px solid ${D.border}`,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          fontSize: 13, color: D.accent2,
-        }}>✦</div>
+        <AiOrb size={30} style={{ marginTop: 2 }} />
 
         <div style={{ flex: 1, minWidth: 0 }}>
           {/* Mode badge */}
@@ -2508,12 +2504,9 @@ export default function AISectionOverlay({ aiConfig, subjects, onExit, defaultVi
               {messages.length === 0 ? (
                 <>
                   <div style={{ textAlign: "center", padding: "28px 8px 12px" }}>
-                    <div style={{
-                      width: 56, height: 56, borderRadius: 18,
-                      background: D.accent, border: `1px solid ${D.border}`,
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      margin: "0 auto 14px", fontSize: 26,
-                    }}>🎓</div>
+                    <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
+                      <AiOrb size={64} state="greeting" />
+                    </div>
                     <div style={{ fontFamily: "Syne,sans-serif", fontSize: 17, fontWeight: 700, color: D.text, marginBottom: 6 }}>
                       What do you want to learn?
                     </div>
@@ -2572,12 +2565,7 @@ export default function AISectionOverlay({ aiConfig, subjects, onExit, defaultVi
                       )}
                       {m.type === "loading" && (
                         <div style={{ alignSelf: "flex-start", display: "flex", gap: 9, alignItems: "flex-start", flex: 1 }}>
-                          <div style={{
-                            width: 28, height: 28, borderRadius: 9, flexShrink: 0, marginTop: 2,
-                            background: D.accent, border: `0.5px solid ${D.border}`,
-                            display: "flex", alignItems: "center", justifyContent: "center",
-                            fontSize: 13, color: D.accent2,
-                          }}>✦</div>
+                          <AiOrb size={30} state="thinking" style={{ marginTop: 2 }} />
                           <div style={{ flex: 1, minWidth: 0 }}>
                             {streamStatus && (
                               <div style={{
@@ -2599,12 +2587,7 @@ export default function AISectionOverlay({ aiConfig, subjects, onExit, defaultVi
                       )}
                       {m.type === "streaming" && (
                         <div style={{ alignSelf: "flex-start", width: "100%", display: "flex", gap: 9, alignItems: "flex-start" }}>
-                          <div style={{
-                            width: 28, height: 28, borderRadius: 9, flexShrink: 0, marginTop: 2,
-                            background: D.accent, border: `0.5px solid ${D.border}`,
-                            display: "flex", alignItems: "center", justifyContent: "center",
-                            fontSize: 13, color: D.accent2,
-                          }}>✦</div>
+                          <AiOrb size={30} state="thinking" style={{ marginTop: 2 }} />
                           <div style={{ flex: 1, minWidth: 0 }}>
                             {m.partial ? (
                               <>
@@ -2620,12 +2603,7 @@ export default function AISectionOverlay({ aiConfig, subjects, onExit, defaultVi
                       )}
                       {m.type === "error" && (
                         <div style={{ alignSelf: "flex-start", display: "flex", gap: 9, alignItems: "flex-start", maxWidth: "92%" }}>
-                          <div style={{
-                            width: 28, height: 28, borderRadius: 9, flexShrink: 0, marginTop: 2,
-                            background: "rgba(239,68,68,0.12)", border: "0.5px solid rgba(239,68,68,0.4)",
-                            display: "flex", alignItems: "center", justifyContent: "center",
-                            fontSize: 13, color: "var(--c-fca5a5)",
-                          }}>⚠</div>
+                          <AiOrb size={30} state="oops" style={{ marginTop: 2 }} />
                           <div>
                             <div style={{
                               padding: "10px 14px", borderRadius: "4px 14px 14px 14px",
