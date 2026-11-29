@@ -85,7 +85,7 @@ export default function PostSessionInsights({ analytics, session, results, quest
           WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
         }}>{pct}%</div>
         <div style={{ fontSize: 14, color: "var(--app-dim)", marginTop: 4 }}>
-          {analytics.score}/{analytics.total} correct · Grade: <strong style={{ color: "#FFD700" }}>{grade}</strong> · {Math.floor(analytics.duration / 60)}m {analytics.duration % 60}s
+          {analytics.score}/{analytics.total} correct · Grade: <strong style={{ color: "var(--app-accent)" }}>{grade}</strong> · {Math.floor(analytics.duration / 60)}m {analytics.duration % 60}s
         </div>
 
         {/* Improvement indicator */}
@@ -114,7 +114,7 @@ export default function PostSessionInsights({ analytics, session, results, quest
         ].map((s, i) => (
           <div key={i} style={{ padding: "14px 8px", textAlign: "center", background: "rgba(var(--app-glass-rgb),0.9)" }}>
             <div style={{ fontSize: 16 }}>{s.icon}</div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: "#FFD700" }}>{s.value}</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "var(--app-accent)" }}>{s.value}</div>
             <div style={{ fontSize: 10, color: "#64748b" }}>{s.label}</div>
           </div>
         ))}
@@ -237,7 +237,7 @@ export default function PostSessionInsights({ analytics, session, results, quest
                   {topic.pct >= 70 ? "✅" : topic.pct >= 50 ? "⚠️" : "❌"}
                 </div>
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "#FFD700" }}>{topic.label}</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--app-accent)" }}>{topic.label}</div>
                   <div style={{ height: 4, background: "rgba(var(--app-glass-rgb),0.8)", borderRadius: 4, marginTop: 4, overflow: "hidden" }}>
                     <div style={{
                       height: "100%", borderRadius: 4,
@@ -309,7 +309,7 @@ export default function PostSessionInsights({ analytics, session, results, quest
                       display: "flex", alignItems: "center", justifyContent: "center",
                       fontSize: 12, color: "var(--app-text)", fontWeight: 700, flexShrink: 0,
                     }}>{i + 1}</div>
-                    <div style={{ fontSize: 13, color: "#FFD700", lineHeight: 1.5 }}>{tip}</div>
+                    <div style={{ fontSize: 13, color: "var(--app-accent)", lineHeight: 1.5 }}>{tip}</div>
                   </div>
                 ))}
               </div>
@@ -346,7 +346,7 @@ export default function PostSessionInsights({ analytics, session, results, quest
           }}
           style={{
             background: "rgba(255, 215, 0, 0.2)", border: "1px solid rgba(255, 215, 0, 0.3)",
-            padding: "12px 24px", borderRadius: 10, color: "#FFD700",
+            padding: "12px 24px", borderRadius: 10, color: "var(--app-accent)",
             fontWeight: 600, fontSize: 14, cursor: "pointer",
           }}
         >📤 Share</button>

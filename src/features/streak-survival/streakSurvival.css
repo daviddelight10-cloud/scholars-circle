@@ -16,6 +16,19 @@
   --font-body: 'Manrope', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 }
+/* Light mode: surfaces flip to cream but the neon accents are defined for
+   dark glass — cyan/gold/pink text is invisible on paper. Remap to deep
+   readable versions of the same hues; fills using the vars stay coherent. */
+html[data-theme="light"] .ss-root {
+  --blue: #0277bd;
+  --gold: #a07d00;
+  --coral: #d81b60;
+  --rose: #c2185b;
+  --green: #159c63;
+}
+/* The continue CTAs carry dark ink on the cyan gradient — once --blue goes
+   deep in light mode the ink must flip light to stay readable. */
+html[data-theme="light"] .ss-root .btn-continue { color: #ffffff; }
 .ss-root, .ss-root * { box-sizing: border-box; }
 .ss-root :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) {

@@ -41,6 +41,9 @@ html {
   --app-accent-fill: #ffd60a;      /* gold as a fill behind dark ink */
   --app-accent-soft: rgba(255,214,10,0.12);
   --app-accent-line: rgba(255,215,0,0.35);
+  /* Warm warning text (flags, "unanswered" nudges, explanations) — soft
+     peach on dark, deep amber on light cream. */
+  --app-warm-text: #ffab91;
   --app-green: #3ddc84;
   --app-red: #ff5d6c;
   --app-blue: #4F8EF7;
@@ -140,6 +143,7 @@ html[data-theme="light"] {
   --app-accent-fill: #f0c40c;
   --app-accent-soft: rgba(176,141,10,0.12);
   --app-accent-line: rgba(176,141,10,0.35);
+  --app-warm-text: #b4530a;
   --app-green: #159c63;
   --app-red: #d92d20;
   --app-blue: #2563eb;

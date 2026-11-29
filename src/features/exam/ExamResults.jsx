@@ -257,7 +257,8 @@ function ScoreRing({ pct, score, total, passed }) {
   const r = 42;
   const c = 2 * Math.PI * r;
   const offset = c - (Math.min(100, Math.max(0, pct)) / 100) * c;
-  const color = passed ? "#66bb6a" : "#ffb74d";
+  // Adaptive vars — the arc stays readable on cream in light mode.
+  const color = passed ? "var(--c-66bb6a)" : "var(--app-warm-text)";
   return (
     <div className="exr-ring-wrap" role="img" aria-label={`Score ${pct}%`}>
       <svg viewBox="0 0 100 100" className="exr-ring">

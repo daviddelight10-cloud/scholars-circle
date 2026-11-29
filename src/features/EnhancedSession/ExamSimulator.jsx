@@ -157,11 +157,11 @@ export default function ExamSimulator({ session, onExit, onComplete, aiConfig, h
         textAlign: "center", border: "1px solid rgba(255, 215, 0, 0.2)",
       }}>
         <div style={{ fontSize: 48, marginBottom: 16 }}>⏸️</div>
-        <h2 style={{ color: "#FFD700", margin: "0 0 8px" }}>Exam Paused</h2>
+        <h2 style={{ color: "var(--app-accent)", margin: "0 0 8px" }}>Exam Paused</h2>
         <p style={{ color: "var(--app-dim)", fontSize: 13, marginBottom: 24 }}>
           A 30-second penalty was applied. ({pauseCount} pause{pauseCount > 1 ? "s" : ""} used)
         </p>
-        <div style={{ fontSize: 24, fontWeight: 700, color: "#f59e0b", marginBottom: 24 }}>
+        <div style={{ fontSize: 24, fontWeight: 700, color: "var(--app-warm-text)", marginBottom: 24 }}>
           ⏱️ {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, "0")} remaining
         </div>
         <button
@@ -201,7 +201,7 @@ export default function ExamSimulator({ session, onExit, onComplete, aiConfig, h
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontSize: 20 }}>{session.source?.icon || "📝"}</span>
           <div>
-            <div style={{ fontSize: 14, fontWeight: 700, color: "#FFD700" }}>{session.source?.label || "Exam"}</div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "var(--app-accent)" }}>{session.source?.label || "Exam"}</div>
             <div style={{ fontSize: 11, color: "#64748b" }}>Q{idx + 1}/{questions.length} · {answered} answered</div>
           </div>
         </div>
@@ -227,7 +227,7 @@ export default function ExamSimulator({ session, onExit, onComplete, aiConfig, h
           {/* Navigator toggle */}
           <button onClick={() => setShowNav(!showNav)} style={{
             padding: "8px 12px", borderRadius: 8, border: "1px solid rgba(255, 215, 0, 0.3)",
-            background: "rgba(255, 215, 0, 0.1)", color: "#FFD700", fontSize: 12, cursor: "pointer", fontWeight: 600,
+            background: "rgba(255, 215, 0, 0.1)", color: "var(--app-accent)", fontSize: 12, cursor: "pointer", fontWeight: 600,
           }}>🗺️</button>
 
           {/* Exit */}
@@ -268,7 +268,7 @@ export default function ExamSimulator({ session, onExit, onComplete, aiConfig, h
               return (
                 <button key={i} onClick={() => goToQuestion(i)} style={{
                   width: 32, height: 32, borderRadius: 6, border: `1.5px solid ${border}`,
-                  background: bg, color: "#FFD700", fontSize: 11, fontWeight: 600,
+                  background: bg, color: "var(--app-accent)", fontSize: 11, fontWeight: 600,
                   cursor: "pointer", position: "relative",
                 }}>
                   {i + 1}
@@ -380,15 +380,15 @@ export default function ExamSimulator({ session, onExit, onComplete, aiConfig, h
             maxWidth: 360, textAlign: "center", border: "1px solid rgba(255, 215, 0, 0.2)",
           }} onClick={e => e.stopPropagation()}>
             <div style={{ fontSize: 36, marginBottom: 12 }}>⚠️</div>
-            <h3 style={{ color: "#FFD700", margin: "0 0 8px" }}>Submit Exam?</h3>
+            <h3 style={{ color: "var(--app-accent)", margin: "0 0 8px" }}>Submit Exam?</h3>
             <p style={{ color: "var(--app-dim)", fontSize: 13, marginBottom: 16 }}>
-              You have <strong style={{ color: "#f59e0b" }}>{answers.filter(a => a === null).length}</strong> unanswered question{answers.filter(a => a === null).length > 1 ? "s" : ""}. 
-              {flagged.size > 0 && <><br/><strong style={{ color: "#f59e0b" }}>{flagged.size}</strong> flagged for review.</>}
+              You have <strong style={{ color: "var(--app-warm-text)" }}>{answers.filter(a => a === null).length}</strong> unanswered question{answers.filter(a => a === null).length > 1 ? "s" : ""}. 
+              {flagged.size > 0 && <><br/><strong style={{ color: "var(--app-warm-text)" }}>{flagged.size}</strong> flagged for review.</>}
             </p>
             <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
               <button onClick={() => setConfirmSubmit(false)} style={{
                 padding: "10px 20px", borderRadius: 8, border: "1px solid rgba(255, 215, 0, 0.3)",
-                background: "transparent", color: "#FFD700", fontSize: 13, fontWeight: 600, cursor: "pointer",
+                background: "transparent", color: "var(--app-accent)", fontSize: 13, fontWeight: 600, cursor: "pointer",
               }}>Go Back</button>
               <button onClick={handleSubmit} style={{
                 padding: "10px 20px", borderRadius: 8, border: "none",
