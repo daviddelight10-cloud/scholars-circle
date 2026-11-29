@@ -670,6 +670,7 @@ function AnswerInput({ q, value, photo, scratch, locked, practiceMode, onChange,
   const fileRef = useRef(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoErr, setPhotoErr] = useState(null);
+  const [cropSrc, setCropSrc] = useState(null); // picked image awaiting crop/use
   const [scratchOpen, setScratchOpen] = useState(false);
 
   async function handlePhotoFile(e) {
@@ -679,7 +680,8 @@ function AnswerInput({ q, value, photo, scratch, locked, practiceMode, onChange,
     setPhotoBusy(true);
     setPhotoErr(null);
     try {
-      onPhoto?.(await downscaleImage(file, 1400, 0.78));
+      // 1600px preview — enough detail to judge the crop; final save is ≤1400.
+      setCropSrc(await downscaleImage(file, 1600, 0.85));
     } catch (err) {
       setPhotoErr(err?.message || "Couldn't read that photo — try again.");
     } finally {
@@ -803,6 +805,102 @@ function AnswerInput({ q, value, photo, scratch, locked, practiceMode, onChange,
           onChange={(e) => onScratch?.(e.target.value)}
         />
       )}
+
+      {/* Crop the snapped photo before attaching */}
+      {cropSrc && (
+        <PhotoCrop
+          src={cropSrc}
+          onUse={(dataUrl) => { onPhoto?.(dataUrl); setCropSrc(null); }}
+          onRetake={() => { setCropSrc(null); fileRef.current?.click(); }}
+          onCancel={() => setCropSrc(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Crop modal for snapped written work. Drag a rectangle over the photo, or
+ * use it whole. Coordinates are captured in display px and mapped to the
+ * image's natural pixels; the result is a ≤1400px JPEG.
+ */
+function PhotoCrop({ src, onUse, onRetake, onCancel }) {
+  const stageRef = useRef(null);
+  const imgRef = useRef(null);
+  const dragRef = useRef(null);
+  const [rect, setRect] = useState(null); // {x,y,w,h} display px
+
+  const toLocal = (e) => {
+    const r = stageRef.current.getBoundingClientRect();
+    return {
+      x: Math.min(Math.max(0, e.clientX - r.left), r.width),
+      y: Math.min(Math.max(0, e.clientY - r.top), r.height),
+    };
+  };
+
+  function onPointerDown(e) {
+    e.preventDefault();
+    stageRef.current?.setPointerCapture?.(e.pointerId);
+    const p = toLocal(e);
+    dragRef.current = p;
+    setRect({ x: p.x, y: p.y, w: 0, h: 0 });
+  }
+  function onPointerMove(e) {
+    if (!dragRef.current) return;
+    const p = toLocal(e);
+    const s = dragRef.current;
+    setRect({ x: Math.min(s.x, p.x), y: Math.min(s.y, p.y), w: Math.abs(p.x - s.x), h: Math.abs(p.y - s.y) });
+  }
+  function onPointerUp() {
+    dragRef.current = null;
+    setRect((r) => (r && r.w > 12 && r.h > 12 ? r : null)); // discard taps
+  }
+
+  function useCrop() {
+    const img = imgRef.current;
+    if (!rect || !img?.naturalWidth) return;
+    const k = img.naturalWidth / img.getBoundingClientRect().width;
+    const sx = Math.round(rect.x * k);
+    const sy = Math.round(rect.y * k);
+    const sw = Math.round(rect.w * k);
+    const sh = Math.round(rect.h * k);
+    const cap = Math.min(1, 1400 / Math.max(sw, sh));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(sw * cap));
+    c.height = Math.max(1, Math.round(sh * cap));
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    onUse(c.toDataURL("image/jpeg", 0.78));
+  }
+
+  return (
+    <div className="exr-modal-bg" onClick={onCancel}>
+      <div className="exr-modal exr-crop" onClick={(e) => e.stopPropagation()}>
+        <div className="exr-resume-title">Crop your work</div>
+        <p className="exr-resume-sub">Drag a box around the part to mark — or use the whole photo.</p>
+        <div
+          ref={stageRef}
+          className="exr-crop-stage"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+        >
+          <img ref={imgRef} src={src} alt="Snapped work preview" draggable={false} />
+          {rect && <div className="exr-crop-rect" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} />}
+        </div>
+        <div className="exr-crop-btns">
+          <button type="button" className="exr-photo-mini" onClick={onRetake}>📷 Retake</button>
+          <button
+            type="button"
+            className="exr-btn ghost"
+            onClick={() => downscaleImage(src, 1400, 0.78).then(onUse).catch(() => onUse(src))}
+          >Use full photo</button>
+          <button type="button" className="exr-btn primary" disabled={!rect} onClick={useCrop}>✂ Crop &amp; use</button>
+        </div>
+      </div>
     </div>
   );
 }
