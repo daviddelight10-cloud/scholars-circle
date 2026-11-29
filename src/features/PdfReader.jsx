@@ -2485,9 +2485,15 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     const msgPage = lastUserMsg.page ?? currentPage;
     let msgText = "";
     try { msgText = await getPageText(msgPage); } catch {}
-    const retryCtx = msgText ? `\n\nDOCUMENT EXCERPTS:\n"""\n[Page ${msgPage}]\n${msgText.slice(0, 4000)}\n"""` : "";
+    let pageImage = null;
+    if (!msgText) { try { pageImage = await renderPageImage(msgPage); } catch {} }
+    const retryCtx = msgText
+      ? `\n\nDOCUMENT EXCERPTS:\n"""\n[Page ${msgPage}]\n${msgText.slice(0, 4000)}\n"""`
+      : pageImage
+        ? `\n\n[Page ${msgPage} attached as an image — scanned page, no text layer.]`
+        : "";
     const promptWithContext = `${TUTOR_SYSTEM}${retryCtx}\n\n---\n\n${lastUserMsg.content}`;
-    streamChatAnswer(promptWithContext, null, historyForApi, { page: msgPage })
+    streamChatAnswer(promptWithContext, pageImage, historyForApi, { page: msgPage })
       .catch((err) => {
         if (!err.stoppedByUser) setChatError(err.message || "Something went wrong. Try again.");
       })
@@ -2505,7 +2511,9 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     pageTextRef.current = pageText;
 
     const snippet = (result.before + result.match + result.after).trim();
-    const firstPrompt = `I found this on page ${result.page} when searching for '${result.query}' — explain it:\n"""${snippet}"""\n\n[Full page text for context:\n"""${pageText || "(no text)"}"""\n]\nExplain it like a clear, encouraging tutor. Keep it under 90 words.`;
+    let pageImage = null;
+    if (!pageText) { try { pageImage = await renderPageImage(result.page); } catch {} }
+    const firstPrompt = `I found this on page ${result.page} when searching for '${result.query}' — explain it:\n"""${snippet}"""\n\n[${pageImage ? "The page is scanned — attached as an image for context" : `Full page text for context:\n"""${pageText || "(no text)"}"""`}]\nExplain it like a clear, encouraging tutor. Keep it under 90 words.`;
 
     setStudyToolsOpen(false);
     closeAllMobileOverlays();
@@ -2518,7 +2526,7 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     chatNearBottomRef.current = true;
 
     try {
-      await streamChatAnswer(firstPrompt, null, trimHistory(chatMessages, result.page), { page: result.page });
+      await streamChatAnswer(firstPrompt, pageImage, trimHistory(chatMessages, result.page), { page: result.page });
     } catch (err) {
       if (!err.stoppedByUser) setChatError(err.message || "Something went wrong reaching the AI.");
     } finally {
@@ -2542,9 +2550,15 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     chatNearBottomRef.current = true;
     let pageText = "";
     try { pageText = await getPageText(sel.page); } catch {}
-    const prompt = `${instruction}\n"""${sel.text}"""\n\n[Selected on page ${sel.page}. Page text for context:\n"""${(pageText || "").slice(0, 1500)}"""\n]`;
+    // Scanned page — no text layer; send the page image so the model can
+    // still see the context around the selection.
+    let pageImage = null;
+    if (!pageText) { try { pageImage = await renderPageImage(sel.page); } catch {} }
+    const prompt = pageImage
+      ? `${instruction}\n"""${sel.text}"""\n\n[Selected on page ${sel.page}. The page is scanned — it's attached as an image for context.]`
+      : `${instruction}\n"""${sel.text}"""\n\n[Selected on page ${sel.page}. Page text for context:\n"""${(pageText || "").slice(0, 1500)}"""\n]`;
     try {
-      await streamChatAnswer(prompt, null, trimHistory(chatMessages, sel.page), { page: sel.page });
+      await streamChatAnswer(prompt, pageImage, trimHistory(chatMessages, sel.page), { page: sel.page });
     } catch (err) {
       if (!err.stoppedByUser) setChatError(err.message || "Something went wrong reaching the AI.");
     } finally {
@@ -2567,9 +2581,15 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     chatNearBottomRef.current = true;
     let pageText = "";
     try { pageText = await getPageText(pg); } catch {}
-    const prompt = `Explain what page ${pg} of this document covers — teach it clearly, like a tutor.\n\n[Page ${pg} text:\n"""${(pageText || "").slice(0, 2500)}"""\n]`;
+    // Scanned page — no text layer; the model would literally see nothing.
+    // Send the rendered page image instead (same fallback sendFollowUp uses).
+    let pageImage = null;
+    if (!pageText) { try { pageImage = await renderPageImage(pg); } catch {} }
+    const prompt = pageImage
+      ? `Explain what page ${pg} of this document covers — teach it clearly, like a tutor.\n\n[Page ${pg} is attached as an image — it's a scanned page with no text layer, so read it visually and answer from the image.]`
+      : `Explain what page ${pg} of this document covers — teach it clearly, like a tutor.\n\n[Page ${pg} text:\n"""${(pageText || "").slice(0, 2500)}"""\n]`;
     try {
-      await streamChatAnswer(prompt, null, trimHistory(chatMessages, pg), { page: pg });
+      await streamChatAnswer(prompt, pageImage, trimHistory(chatMessages, pg), { page: pg });
     } catch (err) {
       if (!err.stoppedByUser) setChatError(err.message || "Something went wrong reaching the AI.");
     } finally {
