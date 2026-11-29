@@ -6092,7 +6092,7 @@ Passage:
                       </div>
                     )}
                   <div style={msg.role === "user" ? s.msgUser : s.msgAssistant}>
-                    {msg.role === "assistant" && <AiOrb size={18} pulsing={!!msg.streaming} style={{ marginTop: 2 }} />}
+                    {msg.role === "assistant" && <AiOrb size={18} state={msg.streaming ? "speaking" : undefined} style={{ marginTop: 2 }} />}
                     {msg.role === "user" && msg.image && (
                       <button
                         style={s.msgImageWrap}

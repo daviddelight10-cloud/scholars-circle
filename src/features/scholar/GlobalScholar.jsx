@@ -107,6 +107,20 @@ function weakestFolder(folders) {
   return weak;
 }
 
+// Emotional mirroring — cheap keyword scan of the student's message. The orb
+// can't feel, but it should visibly react to the two emotions a study chat is
+// full of: frustration spirals and breakthrough joy.
+const FRUSTRATION_RE = /(don'?t understand|dont understand|confused|makes no sense|give up|giving up|too hard|too difficult|stuck|hate this|so difficult|can'?t get it|still don'?t get|no understand)/i;
+const JOY_RE = /(passed|yesss|yess!|finally get it|i got it|got it!|makes sense now|thank you|thanks|love this|nailed it|aced it|i understand now)/i;
+// One-shot mood durations (ms) — how long each reaction holds before clearing.
+const MOOD_DUR = { nod: 520, satisfied: 850, ecstatic: 1400, celebrate: 1000, excited: 1400 };
+
+function detectEmotion(text) {
+  if (FRUSTRATION_RE.test(text)) return "concerned";
+  if (JOY_RE.test(text)) return "joy";
+  return null;
+}
+
 /**
  * The app's global Scholar — a floating orb on the Home screen that opens a
  * chat sheet. Proactive welcome cards come from live FSRS folders + exam
@@ -143,6 +157,14 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
   const [attachMenu, setAttachMenu] = useState(false);
   // One-shot mascot reaction shown on the live orbs (celebrate/oops).
   const [orbMood, setOrbMood] = useState(null);
+  // Chat-loop presence: input focus reads as attentive listening; emotional
+  // mirroring holds a continuous mood while the answer is prepared.
+  const [typing, setTyping] = useState(false);
+  const [mirroredEmotion, setMirroredEmotion] = useState(null); // "concerned" | null
+  // Escalating reactions need consecutive-run tracking — totals alone can't
+  // tell a hot streak from noise. State (not refs) so the chip row recomputes.
+  const [correctStreak, setCorrectStreak] = useState(0);
+  const [wrongStreak, setWrongStreak] = useState(0);
   // Companion teaser bubble — pops next to the orb with a contextual line.
   const [bubble, setBubble] = useState(null); // { text, prompt? }
   // Daily mood check-in — the orb asks once a day; the pick feeds STUDENT CONTEXT.
@@ -261,6 +283,18 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     if (el) el.scrollTop = el.scrollHeight;
   }, []);
 
+  // One-shot mascot reaction on the live orbs — auto-clears so one-shot
+  // keyframes can replay on the next trigger. Declared before the send/stream
+  // lifecycle, which reacts through it (nod on send, oops on failure).
+  const MOOD_DUR = { nod: 520, satisfied: 850, ecstatic: 1400, celebrate: 1000, excited: 1400 };
+  const setMood = useCallback((m) => {
+    const id = ++moodRef.current;
+    lastActiveRef.current = Date.now();
+    setSleepy(false);
+    setOrbMood(m);
+    if (m) setTimeout(() => { if (moodRef.current === id) setOrbMood(null); }, MOOD_DUR[m] || 650);
+  }, []);
+
   // Typewriter reveal identical to the reader's streamChatAnswer — tokens land
   // instantly but the bubble reveals gradually. `images` are base64 data URLs
   // for the vision call (photo attachments / scanned-doc pages).
@@ -329,6 +363,13 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     setLoading(true);
     setError(null);
     haptics.light();
+    // The acknowledgment beat — the orb nods "got it" the instant a message
+    // lands, before thinking even starts. Joy skips the nod: a student
+    // sharing a win gets celebrated with, not nodded at.
+    const emo = detectEmotion(content);
+    if (emo === "joy") setMood("celebrate");
+    else setMood("nod");
+    setMirroredEmotion(emo === "concerned" ? "concerned" : null);
     const history = messages.slice(-MAX_HISTORY).map((m) => ({ role: m.role, content: m.content }));
     const prompt = `${SCHOLAR_SYSTEM}${studyCtx}${docCtx}${imgHint}\n\n---\n\n${content}`;
     try {
@@ -405,16 +446,6 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     } finally {
       setAttachBusy(false);
     }
-  };
-
-  // One-shot mascot reaction on the live orbs — auto-clears so one-shot
-  // keyframes can replay on the next trigger.
-  const setMood = (m) => {
-    const id = ++moodRef.current;
-    lastActiveRef.current = Date.now();
-    setSleepy(false);
-    setOrbMood(m);
-    if (m) setTimeout(() => { if (moodRef.current === id) setOrbMood(null); }, m === "celebrate" ? 1000 : 650);
   };
 
   const retryLast = () => {
@@ -564,10 +595,16 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
   }, [open]);
 
   // Reply landed while the sheet was closed — the orb bounces to flag it.
+  // Sheet open: the settle — a small satisfied exhale as the answer completes
+  // (unless it failed; the error path already owns the oops).
   useEffect(() => {
-    if (prevLoadingRef.current && !loading && !open) setMood("excited");
+    if (prevLoadingRef.current && !loading) {
+      if (!open) setMood("excited");
+      else if (!error) setMood("satisfied");
+      setMirroredEmotion(null);
+    }
     prevLoadingRef.current = loading;
-  }, [loading, open]);
+  }, [loading, open, error]);
 
   // Escape closes the sheet; abort any in-flight stream on unmount.
   useEffect(() => {
@@ -628,7 +665,18 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
   // controls; a knowledge answer gets the "learn this deeply" Guided Study
   // route. No fixed chips.
   const chipsToShow = useMemo(() => {
-    if (lastIsQuiz) return QUIZ_NEXT_CHIPS;
+    if (lastIsQuiz) {
+      // Frustration intervention — two consecutive misses means the loop is
+      // grinding, not teaching. The orb breaks it with an escape hatch that
+      // leads the row: simpler explanation before more testing.
+      if (wrongStreak >= 2) {
+        return [
+          { label: "💡 Struggling? Explain it simpler first", prompt: "I'm finding these questions hard — stop quizzing and explain the topic more simply, step by step. Then we can try again." },
+          ...QUIZ_NEXT_CHIPS,
+        ];
+      }
+      return QUIZ_NEXT_CHIPS;
+    }
     const lastA = [...messages].reverse().find((m) => m.role === "assistant");
     if (lastA?.content?.includes("Guided Study")) return [];
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
@@ -640,17 +688,43 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
       label: `📚 Learn "${topic.length > 28 ? `${topic.slice(0, 26)}…` : topic}" deeply`,
       route: topic,
     }];
-  }, [lastIsQuiz, messages, onOpenAITutor]);
+  }, [lastIsQuiz, messages, onOpenAITutor, wrongStreak]);
   const showChips = messages.length > 0 && !loading && !messages[messages.length - 1]?.streaming;
+
+  // The orb's conversational state machine. One-shot reactions (nod,
+  // celebrate, satisfied…) win over everything; then the loop honest-to-
+  // goodness states: speaking while the answer streams, thinking (or
+  // concerned, mirroring a frustrated student) while preparing, attentive
+  // listening while the student types. Personality states come last.
+  const streamingActive = !!messages[messages.length - 1]?.streaming;
+  const liveMood = orbMood
+    || (streamingActive ? "speaking"
+    : loading ? (mirroredEmotion === "concerned" ? "concerned" : "thinking")
+    : typing ? "listening"
+    : !seen ? "excited"
+    : sleepy ? "sleepy"
+    : undefined);
 
   const handleQuizPick = (key, mcq, orig) => {
     if (quizResults[key]) return;
     const correct = orig === mcq.answer;
     setQuizResults((prev) => ({ ...prev, [key]: { picked: orig, correct } }));
     setQuizStats((st) => ({ answered: st.answered + 1, correct: st.correct + (correct ? 1 : 0) }));
-    // The mascot reacts — celebration on a win, sympathetic wobble on a miss.
-    if (correct) { haptics.success(); setMood("celebrate"); }
-    else { haptics.error(); setMood("oops"); }
+    // The mascot reacts — and the reaction ESCALATES with the streak, the
+    // Duolingo insight: flat rewards become noise. 1-2 correct is the normal
+    // spin, 3-4 a bouncing excited fit, 5+ the orb loses its mind entirely.
+    if (correct) {
+      const s = correctStreak + 1;
+      setCorrectStreak(s);
+      setWrongStreak(0);
+      haptics.success();
+      setMood(s >= 5 ? "ecstatic" : s >= 3 ? "excited" : "celebrate");
+    } else {
+      setWrongStreak((w) => w + 1);
+      setCorrectStreak(0);
+      haptics.error();
+      setMood("oops");
+    }
   };
 
   const copyMessage = (i, msg) => {
@@ -894,7 +968,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
           aria-label="Ask Scholar"
           title="Scholar — drag to move, tap to chat"
         >
-          <AiOrb size={52} alive state={orbMood || (loading ? "thinking" : !seen ? "excited" : sleepy ? "sleepy" : undefined)} />
+          <AiOrb size={52} alive state={liveMood} />
           {dueCount > 0 && <span style={s.fabBadge} />}
         </button>
       )}
@@ -1012,7 +1086,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
             <div style={s.head}>
               <div style={s.headGoldLine} />
               <span ref={headOrbRef} style={{ display: "flex", marginLeft: 4 }}>
-                <AiOrb size={26} alive state={orbMood || (loading ? "thinking" : undefined)} style={{ opacity: morphing ? 0 : 1, transition: "opacity .16s ease .06s" }} />
+                <AiOrb size={26} alive state={liveMood} style={{ opacity: morphing ? 0 : 1, transition: "opacity .16s ease .06s" }} />
               </span>
               <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                 <span style={{ fontSize: 15, fontWeight: 800, color: "var(--app-text)", letterSpacing: "-0.01em" }}>Scholar</span>
@@ -1120,7 +1194,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
 
               {messages.map((msg, i) => (
                 <div key={i} style={msg.role === "user" ? s.msgUser : s.msgAssistant}>
-                  {msg.role === "assistant" && <AiOrb size={19} state={msg.streaming ? "thinking" : undefined} style={{ marginTop: 3 }} />}
+                  {msg.role === "assistant" && <AiOrb size={19} state={msg.streaming ? "speaking" : undefined} style={{ marginTop: 3 }} />}
                   {msg.role === "user" ? (
                     <>
                       {msg.images?.[0] && (
@@ -1288,6 +1362,8 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                     handleSubmit(input);
                   }
                 }}
+                onFocus={() => { setTyping(true); lastActiveRef.current = Date.now(); setSleepy(false); }}
+                onBlur={() => setTyping(false)}
                 aria-label="Chat message"
               />
               <button

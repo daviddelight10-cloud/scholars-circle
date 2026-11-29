@@ -2587,7 +2587,7 @@ export default function AISectionOverlay({ aiConfig, subjects, onExit, defaultVi
                       )}
                       {m.type === "streaming" && (
                         <div style={{ alignSelf: "flex-start", width: "100%", display: "flex", gap: 9, alignItems: "flex-start" }}>
-                          <AiOrb size={30} state="thinking" style={{ marginTop: 2 }} />
+                          <AiOrb size={30} state="speaking" style={{ marginTop: 2 }} />
                           <div style={{ flex: 1, minWidth: 0 }}>
                             {m.partial ? (
                               <>

@@ -45,6 +45,13 @@ function ensureOrbStyles() {
 @keyframes sc-orb-speak-body { 0%,100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-1.5%) scale(1.015); } }
 @keyframes sc-orb-listen { 0%,100% { transform: rotate(-2.5deg) scale(1.01); } 50% { transform: rotate(-5deg) scale(1.045); } }
 @keyframes sc-orb-talk { 0% { transform: scaleY(0.5); } 28% { transform: scaleY(1.15); } 44% { transform: scaleY(0.7); } 62% { transform: scaleY(1.2); } 80% { transform: scaleY(0.55); } 100% { transform: scaleY(0.9); } }
+@keyframes sc-orb-nod { 0%,100% { transform: translateY(0) scale(1); } 35% { transform: translateY(7%) scale(0.97,0.93); } 70% { transform: translateY(-2%) scale(1.01); } }
+@keyframes sc-orb-satisfied { 0% { transform: scale(1.05); filter: brightness(1.18); } 100% { transform: scale(1); filter: brightness(1); } }
+@keyframes sc-orb-ecstatic { 0% { transform: scale(1) rotate(0); filter: brightness(1); } 25% { transform: scale(1.35) rotate(180deg) translateY(-5%); filter: brightness(1.7); } 52% { transform: scale(0.94) rotate(360deg); filter: brightness(1.15); } 74% { transform: scale(1.16) rotate(360deg) translateY(-8%); filter: brightness(1.45); } 100% { transform: scale(1) rotate(360deg); filter: brightness(1); } }
+@keyframes sc-orb-concerned { 0%,100% { transform: rotate(3deg) translateY(1%); filter: brightness(0.94); } 50% { transform: rotate(5.5deg) translateY(2.5%); filter: brightness(0.9); } }
+/* Reading sweep — the eyes scan a line left→right, snap back, micro-pause.
+   Percentages are of each eye's own width, so the sweep scales with size. */
+@keyframes sc-orb-reading { 0% { transform: translateX(-42%); } 68% { transform: translateX(42%); } 76% { transform: translateX(-42%); } 100% { transform: translateX(-42%); } }
 @keyframes sc-orb-alive { 0%,60%,100% { transform: translateY(0) scale(1,1); } 14% { transform: translateY(-2.2%) scale(1,1); } 28% { transform: translateY(0) scale(1,1); } 42% { transform: translateY(-1.8%) scale(1,1); } 56% { transform: translateY(0) scale(1,1); } 66% { transform: translateY(0) scale(1.08,0.85); } 73% { transform: translateY(-9%) scale(0.96,1.06); } 80% { transform: translateY(0) scale(1.05,0.88); } 86% { transform: translateY(-1.6%) scale(0.99,1.02); } 92% { transform: translateY(0) scale(1,1); } }
 @keyframes sc-orb-sheen { to { transform: rotate(360deg); } }
 @keyframes sc-orb-blink { 0%, 90%, 100% { transform: scaleY(1); } 94% { transform: scaleY(0.06); } }
@@ -57,6 +64,11 @@ function ensureOrbStyles() {
 .sc-orb-mood-sleepy { animation: sc-orb-sleepy 4.5s ease-in-out infinite; }
 .sc-orb-mood-speaking { animation: sc-orb-speak-body 0.9s ease-in-out infinite; }
 .sc-orb-mood-listening { animation: sc-orb-listen 2.6s ease-in-out infinite; }
+.sc-orb-mood-nod { animation: sc-orb-nod 0.5s ease-in-out 1; }
+.sc-orb-mood-satisfied { animation: sc-orb-satisfied 0.8s ease-out 1; }
+.sc-orb-mood-ecstatic { animation: sc-orb-ecstatic 1.3s cubic-bezier(0.34,1.4,0.5,1) 1; }
+.sc-orb-mood-concerned { animation: sc-orb-concerned 3s ease-in-out infinite; }
+.sc-orb-eye-reading { animation: sc-orb-reading 1.9s ease-in-out infinite; }
 .sc-orb-alive { animation: sc-orb-alive 9s ease-in-out infinite; }
 .sc-orb-face-in { animation: sc-orb-face-in 0.16s ease-out both; }
 .sc-orb-mouth-talk { animation: sc-orb-talk 0.42s linear infinite; transform-origin: center; }
@@ -88,6 +100,10 @@ const MOOD_CLASS = {
   sleepy: "sc-orb-mood-sleepy",
   speaking: "sc-orb-mood-speaking",
   listening: "sc-orb-mood-listening",
+  nod: "sc-orb-mood-nod",
+  satisfied: "sc-orb-mood-satisfied",
+  ecstatic: "sc-orb-mood-ecstatic",
+  concerned: "sc-orb-mood-concerned",
 };
 
 // Face expressions per mood — eyes and mouth shapes drawn as divs, scaled off
@@ -100,8 +116,12 @@ const FACES = {
   oops:      { eye: "squint", mouth: "wince" },
   excited:   { eye: "wide",   mouth: "grin"  },
   sleepy:    { eye: "closed", mouth: "yawn"  },
-  speaking:  { eye: "open",   mouth: "talk"  },
+  speaking:  { eye: "reading", mouth: "talk" },
   listening: { eye: "wide",   mouth: "smile" },
+  nod:       { eye: "happy",  mouth: "smile" },
+  satisfied: { eye: "happy",  mouth: "smile" },
+  ecstatic:  { eye: "happy",  mouth: "grin"  },
+  concerned: { eye: "soft",   mouth: "frown" },
 };
 
 const INK = "#37260a";
@@ -178,11 +198,13 @@ function Eye({ kind, u, blink, blinkDelay, flip }) {
   const extra =
     kind === "squint" ? `scaleY(0.55) rotate(${flip ? -9 : 9}deg)` :
     kind === "wide"   ? "scale(1.14)" :
+    kind === "soft"   ? "scaleY(0.82) translateY(5%)" :
     kind === "lookup" ? "scaleY(0.9) translateY(-14%)" : "";
   // Outer span carries the pose transform — the blink animates the inner eye's
-  // own transform, so the pose survives the blink.
+  // own transform, so the pose survives the blink. Reading eyes instead sweep
+  // the outer span horizontally (same composition, motion instead of pose).
   return (
-    <span style={{ display: "inline-flex", transform: extra || undefined }}>
+    <span className={kind === "reading" ? "sc-orb-eye-reading" : undefined} style={{ display: "inline-flex", transform: extra || undefined }}>
       <span style={{
         width: w, height: h, borderRadius: "50%", position: "relative", flexShrink: 0,
         background: `radial-gradient(circle at 38% 30%, #7a5518, ${INK} 75%)`,
@@ -206,6 +228,7 @@ function Mouth({ kind, u }) {
     wince: { width: 9 * u, height: Math.max(1.5, 2.2 * u), borderRadius: 99, background: INK, transform: "rotate(-7deg)" },
     yawn:  { width: 5 * u, height: 5.6 * u, borderRadius: "50%", background: INK },
     talk:  { width: 8.5 * u, height: 9 * u, borderRadius: "46% 46% 54% 54% / 40% 40% 60% 60%", background: INK },
+    frown: { width: 13 * u, height: 7 * u, borderRadius: "50% 50% 10% 10% / 95% 95% 12% 12%", background: INK },
   }[kind] || {};
   return (
     <span
@@ -297,8 +320,8 @@ export default function AiOrb({ size = 18, pulsing = false, state, alive = false
               position: "absolute", top: size * 0.30, left: 0, right: 0,
               display: "flex", justifyContent: "center", gap: 7 * u,
             }}>
-            <Eye kind={face.eye} u={u} blink={face.eye === "open" || face.eye === "lookup"} blinkDelay={blinkDelay} />
-            <Eye kind={face.eye} u={u} blink={face.eye === "open" || face.eye === "lookup"} blinkDelay={blinkDelay} flip />
+            <Eye kind={face.eye} u={u} blink={["open", "lookup", "reading", "soft"].includes(face.eye)} blinkDelay={blinkDelay} />
+            <Eye kind={face.eye} u={u} blink={["open", "lookup", "reading", "soft"].includes(face.eye)} blinkDelay={blinkDelay} flip />
           </span>
           <span style={{ position: "absolute", top: size * 0.60, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
             <Mouth kind={face.mouth} u={u} />
