@@ -208,8 +208,11 @@ export default function UploadSheet({
 
   return (
     <div className="ups-overlay" onClick={() => { if (!uploading) onClose?.(); }}>
-      <input id={FILE_INPUT_ID} ref={fileInputRef} type="file" accept={DOC_ACCEPT} onChange={handleFilePick} className="hidden" />
-      <input id={IMG_INPUT_ID} ref={imgInputRef} type="file" accept="image/*" multiple onChange={handleFilePick} className="hidden" />
+      {/* stopPropagation on these is load-bearing: label activation dispatches a
+          synthetic click on the input, which bubbles through the input's own
+          ancestry — outside the sheet that lands on the overlay's close handler. */}
+      <input id={FILE_INPUT_ID} ref={fileInputRef} type="file" accept={DOC_ACCEPT} onChange={handleFilePick} className="hidden" onClick={(e) => e.stopPropagation()} />
+      <input id={IMG_INPUT_ID} ref={imgInputRef} type="file" accept="image/*" multiple onChange={handleFilePick} className="hidden" onClick={(e) => e.stopPropagation()} />
 
       <div className="ups-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Add to your space">
         <div className="ups-handle" aria-hidden="true" />
