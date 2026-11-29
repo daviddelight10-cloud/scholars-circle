@@ -119,6 +119,31 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
   const examLive = examDays != null && examDays >= 0;
 
   const idle = done < goal && shownDue > 0;
+  const examNeed = examLive ? needPerDay(examFolder, examDays) : 0;
+
+  // Mastery context — one adaptive line that ties today's review to the
+  // finish line: the scoped course, else whichever course is closest to
+  // complete mastery. Celebration states live elsewhere; this is the pull.
+  const masteryNudge = useMemo(() => {
+    if (!hasFolders) return null;
+    const cands = (folder ? [folder] : list).filter((f) => f.total > 0 && f.mastered < f.total);
+    if (!cands.length) return null;
+    const f = [...cands].sort((x, y) => (y.mastered / y.total) - (x.mastered / x.total))[0];
+    const remaining = f.total - f.mastered;
+    const pct = Math.round((f.mastered / f.total) * 100);
+    if (remaining <= 12) return { icon: "🔥", text: `${remaining} card${remaining === 1 ? "" : "s"} from mastering ${f.folderName}` };
+    if (pct >= 30) return { icon: "📈", text: `Continue mastering ${f.folderName} · ${pct}% there` };
+    if ((f.learning || 0) > 0) return { icon: "🌱", text: `${f.folderName} — building memory · ${pct}% mastered` };
+    return { icon: "📚", text: `${f.folderName} — ${f.total} cards waiting to be learned` };
+  }, [hasFolders, folder, list]);
+
+  // One glance, one button: the CTA carries at most one piece of motivation
+  // copy — the streak when it is at stake, else the goal-reaching note.
+  const ctaSmall = shownDue <= 0
+    ? (picks && avail > 0 ? "Nothing due · extra practice" : null)
+    : done === 0 && (fsrsStats?.streak || 0) > 0
+      ? `keep your ${fsrsStats.streak}-day streak`
+      : toGoal > 0 && n >= toGoal ? "reaches today's goal" : null;
 
   const sessScope = picks ? `${pickedMats.length} material${pickedMats.length === 1 ? "" : "s"}` : folder ? folder.folderName : "All courses";
 
@@ -132,12 +157,15 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
       <div className="hm-hero-glow" aria-hidden="true" />
       <div className="hm-hero-top">
         <div>
-          <div className="hm-tag"><span className="hm-dot" />TODAY'S REVIEW{done === 0 && <span className="hm-tag-s"> · not started</span>}</div>
+          <div className="hm-tag"><span className="hm-dot" />TODAY</div>
           <div className="hm-due">
             {shownDue > 0 ? (
               <>
                 <div className="hm-num" aria-live="polite">{shownDue.toLocaleString()}</div>
-                <div className="hm-cap">cards to review today</div>
+                <div className="hm-duecol">
+                  <div className="hm-cap">cards due{n > 0 ? ` · ${mins(n)}` : ""}</div>
+                  {masteryNudge && <div className="hm-nudge">{masteryNudge.icon} {masteryNudge.text}</div>}
+                </div>
               </>
             ) : (
               <div className="hm-cap">
@@ -145,6 +173,7 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
                 <span className="hm-backlog">
                   {picks ? `${pickTotal.toLocaleString()} cards to practise ahead` : fsrsStats?.nextDueAt ? `next item in ${relIn(fsrsStats.nextDueAt)}` : `${a.total.toLocaleString()} items in deck`}
                 </span>
+                {masteryNudge && <div className="hm-nudge">{masteryNudge.icon} {masteryNudge.text}</div>}
               </div>
             )}
           </div>
@@ -171,10 +200,7 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
             {examLive ? (
               <>
                 <b>{examFolder.folderName} exam {examDays === 0 ? "today" : examDays === 1 ? "tomorrow" : `in ${examDays} days`}</b>
-                {(() => {
-                  const need = needPerDay(examFolder, examDays);
-                  return <span className={goal >= need ? "" : "warn"}>{goal >= need ? "You're on track" : `Aim for ~${need}/day`}</span>;
-                })()}
+                <span className={goal >= examNeed ? "" : "warn"}>{goal >= examNeed ? "You're on track" : `Aim for ~${examNeed}/day`}</span>
               </>
             ) : (
               <>
@@ -183,15 +209,20 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
               </>
             )}
           </div>
+          {examLive && examDays > 0 && (
+            <div className="hm-exam-r" aria-hidden="true">
+              <b>{examDays}</b>
+              <small>{examDays === 1 ? "day" : "days"}</small>
+              <i><u style={{ width: `${Math.max(6, (1 - Math.min(examDays, 30) / 30) * 100)}%` }} /></i>
+            </div>
+          )}
         </button>
       )}
 
       <div className="hm-act">
         <button className={`hm-cta${idle ? " idle" : ""}`} onClick={start} disabled={avail <= 0}>
           <span>{shownDue > 0 ? (picks ? "Start practice" : "Start review") : picks && avail > 0 ? "Practice ahead" : "All caught up"}</span>
-          <small>
-            {shownDue <= 0 ? (picks && avail > 0 ? "Nothing due · extra practice" : "Nothing due here") : done === 0 ? `${mins(n)} · keep your ${fsrsStats?.streak || 0}-day streak` : `${mins(n)}${toGoal > 0 && n >= toGoal ? " · reaches goal" : ""}`}
-          </small>
+          {ctaSmall && <small>{ctaSmall}</small>}
         </button>
       </div>
 
@@ -200,7 +231,7 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
       )}
 
       <button className="hm-sess" onClick={() => setOptsOpen(true)}>
-        <span className="hm-sess-t"><b>{sessScope}</b>{n > 0 ? ` · ${n} card${n === 1 ? "" : "s"}` : ""}</span>
+        <span className="hm-sess-t"><b>{sessScope}</b></span>
         <span className="hm-sess-c">
           {(picks || !!folder) && <i className="hm-sess-dot" aria-label="Custom selection active" />}
           Customise <Chevron />
