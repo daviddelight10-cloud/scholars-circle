@@ -111,6 +111,12 @@ const IcoSliders = (p) => (
     <path d="M4 16h10" /><path d="M18 16h2" /><circle cx="16" cy="16" r="2" />
   </I>
 );
+const IcoSparkles = (p) => (
+  <I {...p}>
+    <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z" />
+    <path d="M18.5 14.5l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9.9-2.3z" />
+  </I>
+);
 const IcoChevron = (p) => <I {...p}><path d="M9 6l6 6-6 6" /></I>;
 const IcoArrowRight = (p) => <I {...p}><path d="M5 12h14" /><path d="M13 6l6 6-6 6" /></I>;
 const IcoBookmark = (p) => <I {...p}><path d="M17 3H7a2 2 0 0 0-2 2v16l7-4 7 4V5a2 2 0 0 0-2-2z" /></I>;
@@ -196,6 +202,11 @@ export default function PracticeSheet({
   const [prefs, setPrefs] = useState(() => loadSave()?.quizPrefs || { style: "smart", recallFirst: true, speedRound: false });
   const [settingsPos, setSettingsPos] = useState(null);
   const gearRef = useRef(null);
+  // "More ways to study" collapse — starts closed on every open so the sheet
+  // always presents the compact prototype layout first.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef(null);
+  useEffect(() => { setMoreOpen(false); }, [file?.id]);
 
   // Inline podcast playback on the Summary tile — same SpeechEngine as the
   // summary page's mini-player; plays without leaving the sheet.
@@ -630,7 +641,7 @@ export default function PracticeSheet({
             )}
           </section>
 
-          <div className="pm-section pm-anim" style={{ animationDelay: "60ms" }}>More ways to study</div>
+          {/* Smart Lecture — feature row directly under the hero (PDF only) */}
           {isPdf && (
             <button
               className="pm-feature"
@@ -651,97 +662,11 @@ export default function PracticeSheet({
               <span className="pm-chev"><IcoChevron size={16} /></span>
             </button>
           )}
-          <div className="pm-grid">
-            <PmTile
-              delay={90} wdelay={2000}
-              tint="tint-violet" badge={gsBadge}
-              icon={<IcoBrain size={17} />}
-              name="Guided Study"
-              sub={gsSub}
-              disabled={!canExtract || generating || preparingStudy}
-              onClick={act(() => onGuidedStudy?.(file))}
-            />
-            {hero.key !== "exam" && (
-              <PmTile
-                delay={130} wdelay={3200}
-                tint="tint-green"
-                icon={<IcoClipboard size={17} />}
-                name="Mock exam"
-                badge={exam ? (examAttemptsCount > 0 ? `${examAttemptsCount}` : null) : null}
-                sub={
-                  exam
-                    ? `${examCount || "Saved"} questions${examBestPct != null ? ` · best ${examBestPct}%` : ""}${examForeign && examBy ? ` · by @${examBy}` : ""}`
-                    : canExtract
-                      ? "Timed, exam-style paper"
-                      : "No extractable text"
-                }
-                disabled={!canExtract || generating}
-                onClick={act(() => onExamSimulation?.(exam || file))}
-              />
-            )}
-            <PmTile
-              delay={150} wdelay={4400}
-              tint="tint-blue"
-              icon={<IcoFileText size={17} />}
-              name="Summary"
-              sub={sumAudio
-                ? (sumAudio.done ? "Finished · tap ▶ to replay" : `${sumAudio.playing ? "Playing" : "Paused"} · ${Math.round((sumAudio.idx / (sumAudio.count || 1)) * 100)}%`)
-                : summary ? "AI recap · ▶ to listen" : "Tap to create"}
-              disabled={generating}
-              onClick={act(() => (summary ? onOpen(summary.shareToken) : onGenerate?.(file, "summary")))}
-              side={summary && speechSupported() ? (
-                <span className="pm-tile-play" aria-hidden="true">
-                  {sumAudio && (
-                    <span
-                      className="pm-tile-play-x"
-                      onClick={(e) => { e.stopPropagation(); stopSumAudio(); }}
-                      title="Stop"
-                    >✕</span>
-                  )}
-                  <span
-                    className="pm-tile-play-btn"
-                    onClick={(e) => { e.stopPropagation(); toggleSumAudio(); }}
-                    title={sumAudio?.playing ? "Pause" : "Listen to the summary"}
-                  >{sumAudio?.playing ? "❚❚" : "▶"}</span>
-                </span>
-              ) : undefined}
-              bar={sumAudio ? (
-                <span
-                  className="pm-tile-bar"
-                  aria-hidden="true"
-                  title={premium ? "Drag to scrub" : "Premium — drag to scrub"}
-                  onPointerDown={onSumBarDown}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <span className="pm-tile-bar-track">
-                    <span
-                      className="pm-tile-bar-fill"
-                      style={{ width: `${(sumScrub ?? (sumAudio.idx / (sumAudio.count || 1))) * 100}%`, transition: sumScrub != null ? "none" : "width 0.3s linear" }}
-                    />
-                    <span
-                      className="pm-tile-bar-knob"
-                      style={{ left: `${(sumScrub ?? (sumAudio.idx / (sumAudio.count || 1))) * 100}%`, opacity: premium ? 1 : 0.5 }}
-                    />
-                  </span>
-                  {!premium && <span className="pm-tile-bar-lock">🔒</span>}
-                </span>
-              ) : undefined}
-            />
-            {!isPdf && (
-              <PmTile
-                delay={170} wdelay={5600}
-                tint="tint-rose"
-                icon={<IcoFile size={17} />}
-                name="Open file"
-                sub={file.fileName || "Source document"}
-                onClick={act(() => onOpen(file.shareToken))}
-              />
-            )}
-          </div>
 
+          {/* Live quiz — second row of the compact layout */}
           <button
             className="pm-live"
-            style={{ "--d": "210ms" }}
+            style={{ "--d": "110ms" }}
             disabled={liveMatch ? false : (generating || goingLive)}
             onClick={act(() => (liveMatch ? onJoinLive?.(liveMatch.code) : mcq ? onGoLive?.(file) : onGenerate?.(file, "mcqs")))}
             aria-label={liveMatch ? `Join live quiz — ${liveMatch.players} in lobby` : "Go live with friends — quiz together in real time"}
@@ -763,6 +688,128 @@ export default function PracticeSheet({
             )}
             <span className="pm-chev"><IcoChevron size={16} /></span>
           </button>
+
+          {/* More ways to study — collapsed row; expands into the study grid */}
+          <button
+            className={`pm-more pm-anim${moreOpen ? " open" : ""}`}
+            style={{ animationDelay: "150ms" }}
+            aria-expanded={moreOpen}
+            aria-controls="pm-more-body"
+            onClick={() => {
+              setMoreOpen((o) => {
+                if (!o) setTimeout(() => moreRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 140);
+                return !o;
+              });
+            }}
+          >
+            <span className="pm-tile-icon"><IcoSparkles size={17} /></span>
+            <span className="pm-more-body">
+              <span className="pm-more-name">More ways to study</span>
+              <span className="pm-more-preview" aria-hidden="true">
+                <span>Guided Study</span><span>Mock exam</span><span>Summary</span>
+              </span>
+            </span>
+            <span className="pm-chev pm-more-chev"><IcoChevron size={16} /></span>
+          </button>
+
+          <div id="pm-more-body" className={`pm-more-wrap${moreOpen ? " open" : ""}`} ref={moreRef}>
+            <div className="pm-more-inner">
+              <div className="pm-grid">
+                <PmTile
+                  delay={0} wdelay={2000}
+                  tint="tint-violet" badge={gsBadge}
+                  icon={<IcoBrain size={17} />}
+                  name="Guided Study"
+                  sub={gsSub}
+                  disabled={!canExtract || generating || preparingStudy}
+                  onClick={act(() => onGuidedStudy?.(file))}
+                />
+                {hero.key !== "exam" && (
+                  <PmTile
+                    delay={0} wdelay={3200}
+                    tint="tint-green"
+                    icon={<IcoClipboard size={17} />}
+                    name="Mock exam"
+                    badge={exam ? (examAttemptsCount > 0 ? `${examAttemptsCount}` : null) : null}
+                    sub={
+                      exam
+                        ? `${examCount || "Saved"} questions${examBestPct != null ? ` · best ${examBestPct}%` : ""}${examForeign && examBy ? ` · by @${examBy}` : ""}`
+                        : canExtract
+                          ? "Timed, exam-style paper"
+                          : "No extractable text"
+                    }
+                    disabled={!canExtract || generating}
+                    onClick={act(() => onExamSimulation?.(exam || file))}
+                  />
+                )}
+                {!isPdf && (
+                  <PmTile
+                    delay={0} wdelay={5600}
+                    tint="tint-rose"
+                    icon={<IcoFile size={17} />}
+                    name="Open file"
+                    sub={file.fileName || "Source document"}
+                    onClick={act(() => onOpen(file.shareToken))}
+                  />
+                )}
+              </div>
+
+              {/* Summary — full-width blue row with the circular play button */}
+              <button
+                className="pm-row"
+                disabled={generating}
+                onClick={act(() => (summary ? onOpen(summary.shareToken) : onGenerate?.(file, "summary")))}
+                aria-label="Summary — AI recap"
+              >
+                <span className="pm-tile-icon"><IcoFileText size={17} /></span>
+                <span className="pm-row-body">
+                  <span className="pm-row-name">Summary</span>
+                  <span className="pm-row-sub">{sumAudio
+                    ? (sumAudio.done ? "Finished · tap ▶ to replay" : `${sumAudio.playing ? "Playing" : "Paused"} · ${Math.round((sumAudio.idx / (sumAudio.count || 1)) * 100)}%`)
+                    : summary ? "AI recap · tap ▶ to listen" : "Tap to create"}</span>
+                </span>
+                {summary && speechSupported() ? (
+                  <>
+                    {sumAudio && (
+                      <span
+                        className="pm-row-x"
+                        onClick={(e) => { e.stopPropagation(); stopSumAudio(); }}
+                        title="Stop"
+                      >✕</span>
+                    )}
+                    <span
+                      className="pm-row-play"
+                      onClick={(e) => { e.stopPropagation(); toggleSumAudio(); }}
+                      title={sumAudio?.playing ? "Pause" : "Listen to the summary"}
+                    >{sumAudio?.playing ? "❚❚" : "▶"}</span>
+                  </>
+                ) : (
+                  <span className="pm-chev"><IcoChevron size={16} /></span>
+                )}
+                {sumAudio && (
+                  <span
+                    className="pm-row-bar"
+                    aria-hidden="true"
+                    title={premium ? "Drag to scrub" : "Premium — drag to scrub"}
+                    onPointerDown={onSumBarDown}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="pm-tile-bar-track">
+                      <span
+                        className="pm-tile-bar-fill"
+                        style={{ width: `${(sumScrub ?? (sumAudio.idx / (sumAudio.count || 1))) * 100}%`, transition: sumScrub != null ? "none" : "width 0.3s linear" }}
+                      />
+                      <span
+                        className="pm-tile-bar-knob"
+                        style={{ left: `${(sumScrub ?? (sumAudio.idx / (sumAudio.count || 1))) * 100}%`, opacity: premium ? 1 : 0.5 }}
+                      />
+                    </span>
+                    {!premium && <span className="pm-tile-bar-lock">🔒</span>}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
 
           {onSaveMaterial && (
             <button type="button" className="pm-save-link pm-anim" style={{ animationDelay: "240ms" }} onClick={act(() => onSaveMaterial(file))}>
