@@ -20,11 +20,11 @@
    dark glass — cyan/gold/pink text is invisible on paper. Remap to deep
    readable versions of the same hues; fills using the vars stay coherent. */
 html[data-theme="light"] .ss-root {
-  --blue: #0277bd;
+  --blue: #0891B2;
   --gold: #a07d00;
   --coral: #d81b60;
   --rose: #c2185b;
-  --green: #159c63;
+  --green: #2F9E6A;
 }
 /* The continue CTAs carry dark ink on the cyan gradient — once --blue goes
    deep in light mode the ink must flip light to stay readable. */
@@ -575,6 +575,43 @@ html[data-theme="light"] .ss-root .btn-continue { color: #ffffff; }
   font-family:var(--font-mono); font-size:11px; color:var(--text-dim);
   margin-top:10px; text-align:center;
 }
+/* Intro face — never-seen cards are taught before they're tested (Gizmo
+   path): answer visible up front, ungraded, the real question comes next */
+.ss-root .intro-face{
+  display:flex; flex-direction:column; gap:12px;
+  animation:ssRise 0.3s ease backwards;
+}
+.ss-root .intro-badge{
+  align-self:flex-start; font-family:var(--font-mono); font-size:11px; font-weight:700;
+  letter-spacing:0.4px; padding:5px 10px; border-radius:8px;
+  color:var(--amber, #FFB627); background:rgba(255,182,39,0.1); border:1px solid rgba(255,182,39,0.35);
+}
+.ss-root .intro-ans{
+  padding:16px 18px; border-radius:14px;
+  border:1px solid rgba(74,222,128,0.35); background:rgba(74,222,128,0.07);
+  color:var(--text); font-size:15.5px; font-weight:600; line-height:1.5;
+  display:flex; flex-direction:column; gap:6px;
+}
+.ss-root .intro-ans-label{
+  font-family:var(--font-mono); font-size:10px; font-weight:700; letter-spacing:1px;
+  text-transform:uppercase; color:var(--green);
+}
+.ss-root .intro-expl{
+  margin:0; font-size:13.5px; line-height:1.55; color:var(--text-dim);
+  padding:12px 14px; border-radius:12px;
+  background:var(--app-tint-soft); border:1px solid var(--card-border);
+}
+.ss-root .intro-next{
+  margin:0; font-family:var(--font-mono); font-size:11px; color:var(--text-dim); text-align:center;
+}
+.ss-root .intro-got{
+  width:100%; padding:14px; border:none; border-radius:12px; cursor:pointer;
+  background:linear-gradient(135deg, var(--blue), #0aa8c4); color:#04121a;
+  font-family:var(--font-body); font-size:15px; font-weight:800;
+  touch-action:manipulation; transition:transform 0.12s, filter 0.15s;
+}
+.ss-root .intro-got:hover{filter:brightness(1.08);}
+.ss-root .intro-got:active{transform:scale(0.98);}
 /* Screen-level info blocks sit below the card now */
 .ss-root .game-screen > .hint-box, .ss-root .review-screen > .hint-box{ margin:12px 0 0; }
 .ss-root .refill-row{display:none; margin-top:10px;}
@@ -1485,8 +1522,7 @@ html[data-theme="light"] .ss-root .btn-continue { color: #ffffff; }
 .ss-root .end-weak{ width:100%; min-height:48px; margin-top:10px; border-radius:14px; cursor:pointer; background:transparent; color:var(--text); border:1.5px solid #D93F57; font:700 14px var(--font-body); }
 .ss-root .end-more{ margin-top:14px; min-height:44px; padding:0 16px; border:0; background:transparent; color:var(--text-dim); font:700 13px var(--font-body); cursor:pointer; text-decoration:underline; }
 
-/* ---------- Light theme: deepen the neon accents for cream surfaces ---------- */
-html[data-theme="light"] .ss-root{ --blue:#0891B2; --green:#2F9E6A; }
+/* ---------- Light theme: green-tinted answer/correct text on cream ---------- */
 html[data-theme="light"] .ss-root .deck-back-label, html[data-theme="light"] .ss-root .deck-ans{ color:#1F7A4D; }
 html[data-theme="light"] .ss-root .opt.correct{ color:#1F7A4D; }
 html[data-theme="light"] .ss-root .fsrs-note{ color:var(--text); }

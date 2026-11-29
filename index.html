@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#0a0a0a" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="light dark" />
     <script>
       // Apply the saved appearance before first paint — no theme flash.
       (function () {
@@ -15,7 +15,9 @@
         }
         var root = document.documentElement;
         root.dataset.theme = pref;
-        root.style.colorScheme = pref;
+        // "only light" opts out of browser force-dark inversion (Chrome Auto
+        // Dark, Samsung Internet, Mi Browser) — the app owns its own themes.
+        root.style.colorScheme = pref === "light" ? "only light" : "dark";
         var meta = document.querySelector('meta[name="theme-color"]');
         if (meta && pref === "light") meta.setAttribute("content", "#f5f2e9");
       })();

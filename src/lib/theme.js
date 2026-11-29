@@ -29,7 +29,9 @@ export function getResolvedTheme() {
 export function applyResolvedTheme(resolved) {
   const root = document.documentElement;
   root.dataset.theme = resolved;
-  root.style.colorScheme = resolved;
+  // "only light" opts out of browser force-dark inversion (Chrome Auto Dark,
+  // Samsung Internet, Mi Browser) — the app owns its own themes.
+  root.style.colorScheme = resolved === "light" ? "only light" : "dark";
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", resolved === "light" ? "#f5f2e9" : "#0a0a0a");
 }
