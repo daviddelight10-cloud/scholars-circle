@@ -1294,3 +1294,7 @@ html[data-theme="light"] .hm-goalmsg { color: #1F8F5F; }
 .hm-hero .hm-exam-r i { flex-basis: 100%; margin-top: 3px; }
 .hm-sess-dot { width: 7px; height: 7px; border-radius: 50%; background: #F5A623; box-shadow: 0 0 0 3px rgba(245,166,35,.22); flex: none; }
 html[data-theme="light"] .hm-sess-dot { background: #B4530E; box-shadow: 0 0 0 3px rgba(180,83,14,.18); }
+
+/* Weekly league context lines in the study circle */
+.hm-cs-sub { margin: 2px 0 8px; font-family: var(--hm-font-mono); font-size: 10.5px; color: var(--hm-faint); }
+.hm-cs-foot { margin-top: 10px; font-size: 11px; color: var(--hm-faint); text-align: center; }

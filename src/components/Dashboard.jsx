@@ -20,7 +20,29 @@ import AvatarMark from "./AvatarMark.jsx";
 import { useStreakMoment } from "../hooks/useStreakMoment.js";
 import { useUI } from "../contexts/UIContext.jsx";
 import { API_BASE } from "../lib/constants";
+import { getMyLeague, getLeagueStandings } from "../lib/gamificationApi.js";
 import "../home.css";
+
+// Weekly-league tier meta — server tiers.js owns the order/thresholds.
+const TIER_META = {
+  bronze: { label: "Bronze", color: "#D99B62" },
+  silver: { label: "Silver", color: "#B8C4D4" },
+  gold: { label: "Gold", color: "#F5A623" },
+  platinum: { label: "Platinum", color: "#6EC1FF" },
+  diamond: { label: "Diamond", color: "#C0B2FF" },
+};
+
+// Days until the league week resets (Monday 00:00 Lagos — mirrors server tiers.js)
+function leagueDaysLeft() {
+  const LAGOS = 60 * 60 * 1000;
+  const shifted = new Date(Date.now() + LAGOS);
+  const day = shifted.getUTCDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  const mondayUtc = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate() + diff);
+  const weekStart = mondayUtc - LAGOS;
+  const nextReset = weekStart + 7 * 24 * 3600 * 1000;
+  return Math.max(1, Math.ceil((nextReset - Date.now()) / (24 * 3600 * 1000)));
+}
 
 function getAuthHeaders() {
   try {
@@ -179,6 +201,7 @@ export default function Dashboard({
   const [foldersLoaded, setFoldersLoaded] = useState(false);
   const [savedFolderIds, setSavedFolderIds] = useState(new Set());
   const [leaderboard, setLeaderboard] = useState([]);
+  const [leagueInfo, setLeagueInfo] = useState(null); // { mine, rows } — weekly league standings for home
   const [userProfile, setUserProfile] = useState(null);
   const [mcqProgress, setMcqProgress] = useState(() => {
     try { return JSON.parse(localStorage.getItem("sc_mcq_progress") || "null")?.data || {}; } catch { return {}; }
@@ -197,6 +220,22 @@ export default function Dashboard({
 
   useEffect(() => { fetchBoard(); }, [fetchBoard]);
   useEffect(() => { if (openSheet === "board") fetchBoard(); }, [openSheet, fetchBoard]);
+
+  // Weekly league — the home study-circle surface. Silent fallback to the
+  // all-time board when unavailable (guests, network).
+  useEffect(() => {
+    try {
+      const token = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}").authToken;
+      if (!token) return;
+      getMyLeague(token)
+        .then((mine) => {
+          if (!mine?.tier) return null;
+          return getLeagueStandings(token, mine.tier)
+            .then((rows) => setLeagueInfo({ mine, rows: Array.isArray(rows) ? rows : [] }));
+        })
+        .catch(() => {});
+    } catch {}
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -449,6 +488,21 @@ export default function Dashboard({
     return myRank.ranked.map((e, i) => ({ ...e, rank: i + 1, xp: e.totalXP || e.xp || 0, me: !!me && e.username === me }));
   }, [myRank, userName, authUser]);
   const circleMax = circleRows[0]?.xp || 0;
+  // Weekly league rows — same shape as circleRows but ranked on weeklyXP.
+  // The user row always stays visible even outside the top cut.
+  const leagueRows = useMemo(() => {
+    if (!leagueInfo?.rows?.length) return null;
+    const me = userName || authUser?.username;
+    const rows = leagueInfo.rows.map((r, i) => ({
+      userId: r.userId, username: r.user?.username || "scholar",
+      rank: i + 1, xp: r.weeklyXP || 0,
+      me: !!me && (r.user?.username === me || r.userId === authUser?.id),
+    }));
+    const mine = rows.find((r) => r.me);
+    const top = rows.slice(0, 5);
+    const shown = mine && !top.includes(mine) ? [...top.slice(0, 4), mine] : top;
+    return { rows, shown, mine, max: rows[0]?.xp || 0 };
+  }, [leagueInfo, userName, authUser]);
   // Collapsed: top 5, but your own row always stays visible.
   const circleShown = useMemo(() => {
     if (circleAll) return circleRows.slice(0, 25);
@@ -612,21 +666,6 @@ export default function Dashboard({
             </div>
           )}
 
-          {/* ── Virtual patient banner (real case, rotates daily) ── */}
-          {vpCase && (
-          <button className="hm-vp hm-sec-vp" onClick={() => onOpenTab?.("clinical-cases")}>
-            <div className="hm-vp-ic"><HIcon name="stetho" size={18} /></div>
-            <div className="hm-vp-t">
-              <h3>Virtual Patient · {vpCase.specialty}</h3>
-              <p>{vpCase.demo} — “{vpCase.cc}”</p>
-            </div>
-            <div className="hm-vp-side">
-              <span className="hm-vp-go">Start <HIcon name="arrowR" size={12} /></span>
-              <span className="hm-vp-xp">{vpCase.bed}</span>
-            </div>
-          </button>
-          )}
-
           {/* ── Today's quests ── */}
           <div className="hm-section hm-sec-quests">
             <div className="hm-sec-head"><h2><HIcon name="target" size={15} color="#C0B2FF" />Today's quests <span className="hm-count">{questsDone}/{quests.length}</span></h2></div>
@@ -656,6 +695,21 @@ export default function Dashboard({
               })}
             </div>
           </div>
+
+          {/* ── Virtual patient banner (real case, rotates daily) ── */}
+          {vpCase && (
+          <button className="hm-vp hm-sec-vp" onClick={() => onOpenTab?.("clinical-cases")}>
+            <div className="hm-vp-ic"><HIcon name="stetho" size={18} /></div>
+            <div className="hm-vp-t">
+              <h3>Virtual Patient · {vpCase.specialty}</h3>
+              <p>{vpCase.demo} — “{vpCase.cc}”</p>
+            </div>
+            <div className="hm-vp-side">
+              <span className="hm-vp-go">Start <HIcon name="arrowR" size={12} /></span>
+              <span className="hm-vp-xp">{vpCase.bed}</span>
+            </div>
+          </button>
+          )}
 
           {/* ── For you (hidden entirely when no community folders) ── */}
           {foldersLoaded && forYouFolders.length > 0 && (
@@ -733,7 +787,36 @@ export default function Dashboard({
               <button onClick={() => setOpenSheet("board")}>Leaderboard →</button>
             </div>
             <div className="hm-circ">
-              {circleRows.length > 0 ? (
+              {leagueRows ? (
+                <>
+                  <div className="hm-cs">
+                    <span>
+                      <b style={{ color: (TIER_META[leagueInfo.mine.tier] || TIER_META.bronze).color }}>
+                        {(TIER_META[leagueInfo.mine.tier] || TIER_META.bronze).label} league
+                      </b>
+                      {" "}· {leagueRows.rows.length} scholar{leagueRows.rows.length === 1 ? "" : "s"} this week
+                    </span>
+                    {leagueRows.mine && <span>You: #{leagueRows.mine.rank}</span>}
+                  </div>
+                  <div className="hm-cs-sub">
+                    {leagueDaysLeft()} day{leagueDaysLeft() === 1 ? "" : "s"} left · top 5 promote, bottom 5 drop
+                    {leagueInfo.mine.promoted ? " · 🏆 promoted this week" : leagueInfo.mine.demoted ? " · demoted this week" : ""}
+                  </div>
+                  {leagueRows.shown.map((r) => (
+                    <div key={r.userId || r.username} className={`hm-mrow${r.me ? " me" : ""}`}>
+                      <span className="hm-rk">{r.rank}</span>
+                      <AvatarMark avatar={r.avatar} name={r.username} size={34}
+                        className="hm-av2" style={r.avatar ? {} : { background: r.me ? "#F5A623" : avColor(r.username), color: "#1B1A17" }} />
+                      <div className="hm-mn">
+                        {r.me ? "You" : r.username}
+                        <div className="hm-mpb"><i style={{ width: `${leagueRows.max ? Math.max(3, Math.round((r.xp / leagueRows.max) * 100)) : 0}%` }} /></div>
+                      </div>
+                      <span className="hm-mc">{r.xp.toLocaleString()}<small>XP</small></span>
+                    </div>
+                  ))}
+                  <div className="hm-cs-foot">Race resets Monday — full all-time board under Leaderboard →</div>
+                </>
+              ) : circleRows.length > 0 ? (
                 <>
                   <div className="hm-cs">
                     <span><b>{leaderboard.length} scholar{leaderboard.length === 1 ? "" : "s"}</b> on the board</span>
