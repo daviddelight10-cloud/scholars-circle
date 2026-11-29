@@ -142,6 +142,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
   const [showBookmarkPicker, setShowBookmarkPicker] = useState(false);
   const [bookmarkTarget, setBookmarkTarget] = useState(null);
   const [filters, setFilters] = useState({ university: "all", department: "all", level: "all", semester: "all", subject: "all" });
+  const [communityTags, setCommunityTags] = useState([]); // active tag filters (OR semantics)
   const [userProfile, setUserProfile] = useState(() => {
     try {
       const raw = localStorage.getItem("sc_user_profile");
@@ -1744,7 +1745,10 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       const matchesLevel = filters.level === "all" || r.level === filters.level;
       const matchesSemester = filters.semester === "all" || r.semester === filters.semester;
       const matchesSubject = filters.subject === "all" || r.subject === filters.subject;
-      return matchesSearch && matchesUni && matchesDept && matchesLevel && matchesSemester && matchesSubject;
+      // Multiple active tags use OR semantics — a student hunting cat
+      // materials wants cat1 OR cat2, not files tagged with both.
+      const matchesTags = communityTags.length === 0 || communityTags.some((t) => (r.tags || []).includes(t));
+      return matchesSearch && matchesUni && matchesDept && matchesLevel && matchesSemester && matchesSubject && matchesTags;
     });
     if (list.length === 0 && filters.semester !== "all" && (tabResources || []).length > 0) {
       list = (tabResources || []).filter((r) => {
@@ -1775,7 +1779,22 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       sorted.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     }
     return sorted;
-  }, [tabResources, search, filters, userProfile]);
+  }, [tabResources, search, filters, communityTags, userProfile]);
+
+  // Community tag vocabulary with counts — powers the discovery chip row.
+  // Computed from the unfiltered community pool so counts stay stable while filtering.
+  const communityTagVocabulary = useMemo(() => {
+    if (activeTab !== "community") return [];
+    const counts = new Map();
+    for (const r of resources) {
+      if (r.status === "rejected") continue;
+      for (const t of r.tags || []) counts.set(t, (counts.get(t) || 0) + 1);
+    }
+    // past-question leads — it's the highest-value discovery tag in exam season
+    return [...counts.entries()]
+      .sort((a, b) => (b[0] === "past-question") - (a[0] === "past-question") || b[1] - a[1])
+      .map(([name, count]) => ({ name, count }));
+  }, [activeTab, resources]);
 
   // Categorize community resources (PDFs for the community tab)
   const communityCategorized = useMemo(() => {
@@ -2428,6 +2447,34 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
             )}
           </div>
 
+          {/* Tag discovery chips — one-tap filtering by material shape.
+              past-question leads during exam season. */}
+          {communityTagVocabulary.length > 0 && (
+            <div className="mc-tagrow">
+              {communityTagVocabulary.slice(0, 12).map(({ name, count }) => {
+                const active = communityTags.includes(name);
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    className={`sp-tagfilter${name === "past-question" ? " hot" : ""}${active ? " active" : ""}`}
+                    onClick={() => {
+                      haptics.selection();
+                      setCommunityTags((cur) => cur.includes(name) ? cur.filter((t) => t !== name) : [...cur, name]);
+                    }}
+                  >
+                    {name === "past-question" ? "📋 " : ""}{name} · {count}
+                  </button>
+                );
+              })}
+              {communityTags.length > 0 && (
+                <button type="button" className="sp-tagfilter clear" onClick={() => setCommunityTags([])}>
+                  clear ✕
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Results count */}
           {search && searchCounts && (
             <div className="mc-results-line"><b>{searchCounts.all}</b> results for "{search}"</div>
@@ -2578,11 +2625,26 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
                         ) : resourcesError ? (
                           <ErrorState message={resourcesError} onRetry={fetchResources} />
                         ) : visiblePdfs.length === 0 ? (
+                          communityTags.length > 0 ? (
+                            <div className="mc-empty" style={{ textAlign: "center", padding: "32px 16px" }}>
+                              <div style={{ fontSize: 32, marginBottom: 8 }}>🏷</div>
+                              <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                                Nothing tagged {communityTags.map((t) => `"${t}"`).join(" or ")} yet
+                              </div>
+                              <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 14 }}>
+                                Try widening the university or level filters — or tag your own uploads so coursemates can find them.
+                              </div>
+                              <button type="button" className="sp-tagfilter clear" onClick={() => setCommunityTags([])}>
+                                clear tag filter ✕
+                              </button>
+                            </div>
+                          ) : (
                           <EmptyState
                             icon={communityEmptyStates.pdf.icon}
                             title={communityEmptyStates.pdf.title}
                             message={communityEmptyStates.pdf.message}
                           />
+                          )
                         ) : (
                           <>
                             {docSections.map((section) => (

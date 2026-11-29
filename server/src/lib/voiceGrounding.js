@@ -162,7 +162,7 @@ const LEVEL_INSTRUCTIONS = {
 };
 
 export function buildVoiceSystemPrompt(chunks, resourceTitle = "", currentPageText = "", opts = {}) {
-  const { level = "standard", previousRecap = "", allowPageNav = false, lessonContext = "" } = opts;
+  const { level = "standard", previousRecap = "", allowPageNav = false, lessonContext = "", tags = [] } = opts;
   const documentContext = chunks
     .map((chunk, i) => `--- Document Excerpt ${i + 1} ---\n${chunk}`)
     .join("\n\n");
@@ -172,6 +172,20 @@ export function buildVoiceSystemPrompt(chunks, resourceTitle = "", currentPageTe
     : "";
 
   const levelSection = LEVEL_INSTRUCTIONS[level] ? `\n${LEVEL_INSTRUCTIONS[level]}\n` : "";
+
+  // Tag-shaped teaching behavior — a past paper is not a textbook, and the
+  // tutor should stop treating them the same.
+  const tagSet = new Set((tags || []).map((t) => String(t).toLowerCase()));
+  let tagBehavior = "";
+  if (tagSet.has("past-question") || tagSet.has("exam")) {
+    tagBehavior = "\nDOCUMENT TYPE — This is a PAST EXAM PAPER. Behave like an exam prep coach: drill question by question, demand the student's answer before explaining, emphasize examiner traps, common mistakes, and how marks are allocated. When they answer, tell them plainly whether it would score full marks.\n";
+  } else if (/^cat\d/.test([...tagSet].find((t) => /^cat\d/.test(t)) || "")) {
+    tagBehavior = "\nDOCUMENT TYPE — This is revision material for an upcoming continuous assessment test. Time is short: prioritize high-yield facts, use rapid-fire recall questions, skip tangents, and flag anything the student hesitates on for a second pass.\n";
+  } else if (tagSet.has("lecture") || tagSet.has("tutorial")) {
+    tagBehavior = "\nDOCUMENT TYPE — This is lecture material. Teach it as a patient lecturer would: build intuition first with simple analogies, then check understanding with questions before moving on.\n";
+  } else if (tagSet.has("lab")) {
+    tagBehavior = "\nDOCUMENT TYPE — This is lab/practical material. Focus on procedures, expected observations, and the reasoning behind each step — ask the student to predict results before revealing them.\n";
+  }
 
   const recapSection = previousRecap
     ? `\nPREVIOUS SESSION — last time you studied this document together:\n"""\n${previousRecap}\n"""\nPick up naturally — welcome them back and build on what you covered. If they struggled with something last time, revisit it gently.\n`
@@ -210,7 +224,7 @@ CONVERSATIONAL & HUMAN-LIKE STYLE:
 - Use clear, simple language. Avoid jargon unless it's defined in the document.
 - Keep responses EXTREMELY concise (1-3 short sentences max) — this is a conversation, not a lecture. Hand the turn back quickly.
 - Use the student's name if they introduce themselves.
-${levelSection}${recapSection}${pageNavSection}${lessonSection}
+${levelSection}${tagBehavior}${recapSection}${pageNavSection}${lessonSection}
 The student is studying: ${resourceTitle || "an uploaded document"}
 
 DOCUMENT EXCERPTS (your ONLY source of truth):

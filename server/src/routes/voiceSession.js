@@ -360,6 +360,7 @@ router.post("/start", requireAuth, async (req, res) => {
       select: {
         id: true, title: true, fileUrl: true, fileName: true,
         mimeType: true, contentType: true, uploadedBy: true, status: true,
+        tags: true,
       },
     });
 
@@ -441,6 +442,7 @@ router.post("/start", requireAuth, async (req, res) => {
       previousRecap,
       allowPageNav: allowPageNav === true,
       lessonContext: String(lessonContext || "").slice(0, 3000),
+      tags: resource.tags || [],
     });
     const concepts = extractConceptsFromChunks(chunks);
 

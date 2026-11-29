@@ -50,6 +50,11 @@ function PdfCard({
             {resource.subject && <span className="mc-subj">{resource.subject}</span>}
             <span className="mc-src">{resource.university?.name || "Your School"}</span>
             {fresh && <span className={`mc-tag ${fresh.cls}`}>{fresh.label}</span>}
+            {(resource.tags || []).slice(0, 2).map((t) => (
+              <span key={t} className={`mc-tag${t === "past-question" ? " mc-tag-pq" : " mc-tag-t"}`}>
+                {t === "past-question" ? "📋 " : ""}{t}
+              </span>
+            ))}
           </div>
         </div>
         {onToggleBookmark && (
