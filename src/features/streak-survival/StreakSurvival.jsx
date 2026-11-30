@@ -658,14 +658,6 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
       if (strong.length > 0) allowed = new Set(strong);
     }
     const pick = pickSurvivalIndex(bank, states, lastIdxRef.current, streak, allowed);
-    // Same intro path as practice — survival stays hard through volume,
-    // speed and hearts pressure, but nobody loses a heart to a card they
-    // have literally never seen.
-    const unseen = !cardStates[bank[pick]?._key]?.state;
-    if (unseen && prefs.style !== 'flashcard') {
-      serveIntro(pick);
-      return;
-    }
     serveIdx(pick, mode);
   }
 
