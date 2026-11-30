@@ -1375,6 +1375,10 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     setSessionMode(null);
     fetchFsrsStats(); fetchFsrsAnalytics();
     fetchMcqProgress();
+    // Due counts live only in fsrs/folders — without this, badges and folder
+    // counts stayed frozen at their mount-time snapshot no matter how much
+    // the user reviewed.
+    fetchFsrsFolders();
   }, []);
 
   const handleStreakUpdate = useCallback((streak, longestStreak) => {
