@@ -494,7 +494,7 @@ export default function FolderDetailView({
                       onClick={() => setSecMenuFor((cur) => (cur === name ? null : name))}
                     >⋯</button>
                   )}
-                  {secMenuFor === name && (
+                  {name && secMenuFor === name && (
                     <>
                       <div className="sp-sec-menu-backdrop" onClick={() => setSecMenuFor(null)} />
                       <div className="sp-sec-menu">
