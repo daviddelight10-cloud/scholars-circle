@@ -130,7 +130,9 @@ export default function ExamResults({ result, exam, sourceTitle, examResourceId,
           </div>
           <ScoreRing pct={pct} score={score} total={total} passed={passed} />
           <div className={`exr-score-pct${passed ? " pass" : ""}`}>
-            {pct}% · pass mark {passMark}% · {passed ? "PASSED" : "Below pass mark"}
+            {exam?.config?.daily
+              ? `${pct}%`
+              : `${pct}% · pass mark ${passMark}% · ${passed ? "PASSED" : "Below pass mark"}`}
           </div>
           {challengePlaced && (
             <div className="exr-placed">

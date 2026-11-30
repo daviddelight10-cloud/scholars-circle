@@ -34,6 +34,7 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
   const config = payload?.config || {};
   const timed = (config.timeLimitMin || 0) > 0;
   const practiceMode = config.mode === "practice";
+  const isDaily = config.daily === true;
   // Sessions are scoped per challenge so a solo attempt on the same exam
   // can't wrongly resume inside a challenge (or the reverse).
   const examId = (examResourceId || `local-${sourceTitle || "exam"}`) + (challenge?.id ? `:ch:${challenge.id}` : "");
@@ -367,7 +368,7 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
       <div className="exr-root exr-center">
         <div className="exr-resume-card">
           <div className="exr-resume-ic">⏸</div>
-          <div className="exr-resume-title">Resume your exam?</div>
+          <div className="exr-resume-title">Resume your {isDaily ? "challenge" : "exam"}?</div>
           <p className="exr-resume-sub">
             You have an unfinished attempt — {n} of {payload.questions.length} answered
             {timed ? `, ${fmt(resumeOffer.timeLeft)} left` : ""}.
@@ -388,23 +389,23 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
     return (
       <div className="exr-root exr-center exr-scroll">
         <div className="exr-cover">
-          <div className="exr-cover-badge">🎓</div>
+          <div className="exr-cover-badge">{isDaily ? "⚡" : "🎓"}</div>
           <h1 className="exr-cover-title">{config.name || sourceTitle || "Exam"}</h1>
           <div className="exr-cover-meta">
             <span className="exr-chip">{items.length} question{items.length !== 1 ? "s" : ""}</span>
             <span className="exr-chip">{marks} marks</span>
             <span className="exr-chip">{timed ? `${config.timeLimitMin} min` : "Untimed"}</span>
-            <span className="exr-chip">{practiceMode ? "Practice" : "Exam"} mode</span>
-            {(config.passMarkPct || 0) > 0 && <span className="exr-chip">Pass {config.passMarkPct}%</span>}
+            <span className="exr-chip">{isDaily ? "Challenge" : practiceMode ? "Practice" : "Exam"} mode</span>
+            {!isDaily && (config.passMarkPct || 0) > 0 && <span className="exr-chip">Pass {config.passMarkPct}%</span>}
           </div>
           <ul className="exr-cover-rules">
             <li>{practiceMode ? "Instant feedback on each answer." : "No feedback until you submit."}</li>
             <li>Tap the question counter to jump to any question — flag ones to revisit.</li>
             <li>Your answers autosave, so you can leave and resume.</li>
-            {timed && <li>The exam submits automatically when time runs out.</li>}
+            {timed && <li>The {isDaily ? "challenge" : "exam"} submits automatically when time runs out.</li>}
             {(byTypeC.shortanswer || byTypeC.essay) ? <li>Written answers are AI-marked against a scheme.</li> : null}
           </ul>
-          <button className="exr-btn primary big" onClick={begin}>Begin exam →</button>
+          <button className="exr-btn primary big" onClick={begin}>{isDaily ? "Begin challenge →" : "Begin exam →"}</button>
           <button className="exr-btn ghost" onClick={onBack}>← Back</button>
         </div>
       </div>

@@ -7,7 +7,6 @@ import { loadSave, mutate, tickDay, activeQuests, claimQuest, levelFromXP, level
 import { listRecentDocs, weakestSubject } from "../lib/homeUtils.js";
 import { getGuidedProgressIndex } from "../lib/studyCache.js";
 import { extractResourceText } from "../features/research-hub/useMaterialGenerate.js";
-import { CASES } from "../features/clinicalCases/caseData.js";
 import { getPdfReadingProgress, tileTintStyle } from "../lib/researchUtils.js";
 import GameBar from "./home/GameBar.jsx";
 import HomeHero from "./home/HomeHero.jsx";
@@ -17,6 +16,7 @@ import { ShopSheet, BoardSheet, StatsSheet, GoalSheet, StudyPlanSheet } from "./
 import { useReviewPlan, subjectFolders } from "../hooks/useReviewPlan.js";
 import HIcon from "./home/HIcon.jsx";
 import ThemePill from "./home/ThemePill.jsx";
+import ArenaCard from "./home/ArenaCard.jsx";
 import AvatarMark from "./AvatarMark.jsx";
 import { useStreakMoment } from "../hooks/useStreakMoment.js";
 import { useUI } from "../contexts/UIContext.jsx";
@@ -469,13 +469,6 @@ export default function Dashboard({
     } catch {}
   }, [showToast]);
 
-  // Rotate a real VP case daily instead of fabricated banner text
-  const vpCase = useMemo(() => {
-    const now = new Date();
-    const day = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 864e5);
-    return CASES.length ? CASES[day % CASES.length] : null;
-  }, []);
-
   const quests = useMemo(() => activeQuests(), [save]);
   const myRank = useMemo(() => {
     const ranked = [...leaderboard].sort((a, b) => (b.totalXP || b.xp || 0) - (a.totalXP || a.xp || 0));
@@ -587,6 +580,9 @@ export default function Dashboard({
             />
           </div>
 
+          {/* ── Arena: daily challenge, duels, live quizzes ── */}
+          <ArenaCard className="hm-sec-arena" token={token} onOpen={() => onOpenTab?.("arena")} />
+
           {/* ── Get set up — progressive checklist; hides when dismissed or all done ── */}
           {!firstRun && !setupDismissed && setupSteps.some((s) => !s.done) && (
             <div className="hm-section">
@@ -697,21 +693,6 @@ export default function Dashboard({
               })}
             </div>
           </div>
-
-          {/* ── Virtual patient banner (real case, rotates daily) ── */}
-          {vpCase && (
-          <button className="hm-vp hm-sec-vp" onClick={() => onOpenTab?.("clinical-cases")}>
-            <div className="hm-vp-ic"><HIcon name="stetho" size={18} /></div>
-            <div className="hm-vp-t">
-              <h3>Virtual Patient · {vpCase.specialty}</h3>
-              <p>{vpCase.demo} — “{vpCase.cc}”</p>
-            </div>
-            <div className="hm-vp-side">
-              <span className="hm-vp-go">Start <HIcon name="arrowR" size={12} /></span>
-              <span className="hm-vp-xp">{vpCase.bed}</span>
-            </div>
-          </button>
-          )}
 
           {/* ── For you (hidden entirely when no community folders) ── */}
           {foldersLoaded && forYouFolders.length > 0 && (

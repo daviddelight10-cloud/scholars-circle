@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Zap, Dices, Timer, Trophy, Gift, Share2, Copy, Check, MessageCircle, ArrowRight, RefreshCw, Users } from "lucide-react";
+import { Zap, Dices, Timer, Trophy, Gift, Share2, Copy, Check, MessageCircle, ArrowRight, RefreshCw, Users, Layers } from "lucide-react";
 import { getDailyPool, createDailyChallenge } from "./examApi";
 import { challengeUrl, dailyShareText, whatsappShareUrl, fmtDeadline } from "./challengeUtils";
 import { groupsApi } from "../groups/groupsApi";
 import { feedApi } from "../feed/feedApi";
+import { mcqVariant, mcqQuestionCount } from "../live-quiz/liveQuizApi.js";
 import { useOverlayBackClose } from "../../hooks/useOverlayBackClose.js";
 import "./exam.css";
 import "./dailyChallenge.css";
@@ -27,6 +28,8 @@ export default function DailyChallengeSheet({ onClose, onCreated }) {
   const [subject, setSubject] = useState(null);
   const [groupId, setGroupId] = useState(null);
   const [groups, setGroups] = useState([]);
+  const [materials, setMaterials] = useState(null); // MCQ-capable materials for the picker
+  const [picked, setPicked] = useState([]); // selected mcq-variant resource ids
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -46,14 +49,46 @@ export default function DailyChallengeSheet({ onClose, onCreated }) {
     groupsApi.myGroups({})
       .then((d) => alive && setGroups(d?.groups || d?.classrooms || []))
       .catch(() => {});
+    // Materials for the picker — same sources as the live-quiz picker.
+    Promise.all([
+      feedApi.getMyResources({}).catch(() => []),
+      feedApi.getMyBookmarks({}).catch(() => []),
+    ]).then(([uploads, bookmarks]) => {
+      if (!alive) return;
+      const seen = new Set();
+      const merged = [];
+      for (const r of [...(uploads || []), ...(bookmarks || [])]) {
+        if (r?.id && !seen.has(r.id) && mcqVariant(r)) {
+          seen.add(r.id);
+          merged.push(r);
+        }
+      }
+      setMaterials(merged);
+    }).catch(() => alive && setMaterials([]));
     return () => { alive = false; };
   }, []);
 
+  const mixing = picked.length === 0;
+
   const available = useMemo(() => {
+    if (!mixing && materials) {
+      // Hand-picked sets — rough client count; the server applies the real
+      // usability filter (4 options / true-false) at creation time.
+      return picked.reduce((sum, id) => {
+        const m = materials.find((r) => mcqVariant(r)?.id === id);
+        return sum + (m ? mcqQuestionCount(m) : 0);
+      }, 0);
+    }
     if (!pool) return 0;
     if (!subject) return pool.total;
     return pool.subjects.find((s) => s.subject === subject)?.count || 0;
-  }, [pool, subject]);
+  }, [pool, subject, mixing, picked, materials]);
+
+  const toggleMaterial = (r) => {
+    const id = mcqVariant(r)?.id;
+    if (!id) return;
+    setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  };
 
   const min = pool?.min ?? 5;
   const tooFew = !!pool && available < min;
@@ -64,7 +99,13 @@ export default function DailyChallengeSheet({ onClose, onCreated }) {
     setBusy(true);
     setErr("");
     try {
-      const data = await createDailyChallenge({ count, subject, groupId, replace });
+      const data = await createDailyChallenge({
+        count,
+        subject: mixing ? subject : null,
+        groupId,
+        replace,
+        resourceIds: mixing ? null : picked,
+      });
       setDone({ challenge: data.challenge, code: data.code, questionCount: data.questionCount, existing: !!data.existing });
       setReplace(false);
       onCreated?.(data);
@@ -127,6 +168,37 @@ export default function DailyChallengeSheet({ onClose, onCreated }) {
                   </span>
                 </div>
 
+                {materials && materials.length > 0 && (
+                  <>
+                    <div className="exh-section">Which material?</div>
+                    <div className="exc-pills">
+                      <button className={`exr-fchip${mixing ? " on" : ""}`} onClick={() => setPicked([])}>
+                        Mix everything
+                      </button>
+                    </div>
+                    <div className="dc-materials">
+                      {materials.slice(0, 12).map((r) => {
+                        const id = mcqVariant(r)?.id;
+                        const on = picked.includes(id);
+                        return (
+                          <button key={r.id} type="button" className={`dc-mat${on ? " on" : ""}`} onClick={() => toggleMaterial(r)}>
+                            <span className="dc-mat-check">{on ? <Check size={13} strokeWidth={3} /> : null}</span>
+                            <span className="dc-mat-t">
+                              <b>{r.title}</b>
+                              <small>{[r.subject, `${mcqQuestionCount(r)} questions`].filter(Boolean).join(" · ")}</small>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {!mixing && (
+                      <div className="dc-hint">
+                        <Layers size={12} /> {picked.length} set{picked.length === 1 ? "" : "s"} picked — questions drawn only from these.
+                      </div>
+                    )}
+                  </>
+                )}
+
                 <div className="exh-section">How many questions?</div>
                 <div className="dc-counts">
                   {COUNTS.map((n) => (
@@ -153,7 +225,7 @@ export default function DailyChallengeSheet({ onClose, onCreated }) {
                         : `${effective} random questions, freshly shuffled.`}
                 </div>
 
-                {pool.subjects.length > 1 && (
+                {mixing && pool.subjects.length > 1 && (
                   <>
                     <div className="exh-section">From <i>(optional)</i></div>
                     <div className="exc-pills">

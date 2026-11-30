@@ -215,6 +215,9 @@ router.get("/", requireAuth, async (req, res) => {
           // Exams belong to their creator — never listed as flat rows for
           // other users (folder-saved exams are auto-approved and would leak).
           { NOT: { contentType: "exam", uploadedBy: { not: req.user.sub } } },
+          // Frozen daily-challenge papers are challenge artifacts, not library
+          // items — they stay reachable through the challenge itself.
+          { NOT: { tags: { has: "arena-daily" } } },
         ],
       },
       include: {
@@ -588,7 +591,14 @@ router.get("/bookmarks", requireAuth, async (req, res) => {
         userId: req.user.sub,
         // Exams belong to their creator — hide rows bookmarked via the old
         // cascade (which copied every derived resource to the saver).
-        resource: { NOT: { contentType: "exam", uploadedBy: { not: req.user.sub } } },
+        resource: {
+          NOT: [
+            { contentType: "exam", uploadedBy: { not: req.user.sub } },
+            // Frozen daily-challenge papers (older ones were auto-bookmarked)
+            // are challenge artifacts, not library items.
+            { tags: { has: "arena-daily" } },
+          ],
+        },
       },
       include: {
         resource: {

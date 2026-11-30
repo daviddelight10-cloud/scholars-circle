@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Zap, ArrowRight } from "lucide-react";
 import { examFromResource, getExamAttempts, listMyChallenges, getChallengeByCode } from "./examApi";
 import { fmtDeadline } from "./challengeUtils";
 import CreateChallengeSheet from "./CreateChallengeSheet";
-import DailyChallengeSheet from "./DailyChallengeSheet";
 import { loadExamSession, QUESTION_TYPES } from "./examSchema";
 import "./exam.css";
-import "./dailyChallenge.css";
 
 /**
  * Exam hub — the landing page for a saved exam. Shows the exam summary, your
@@ -17,7 +14,6 @@ import "./dailyChallenge.css";
 export default function ExamHub({ exam, source, onBack, onStart, onRegenerate, onBuild }) {
   const navigate = useNavigate();
   const [showChallenge, setShowChallenge] = useState(false);
-  const [showDaily, setShowDaily] = useState(false);
   const [myChallenges, setMyChallenges] = useState(null);
   const [joinCode, setJoinCode] = useState("");
   const [joinErr, setJoinErr] = useState("");
@@ -82,18 +78,6 @@ export default function ExamHub({ exam, source, onBack, onStart, onRegenerate, o
   const myId = (() => { try { return JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}").authUser?.id || null; } catch { return null; } })();
   const canChallenge = !!exam?.id && (!exam.uploadedBy || !myId || String(exam.uploadedBy) === String(myId));
 
-  const dailyEntry = (
-    <button className="dc-entry" onClick={() => setShowDaily(true)}>
-      <span className="dc-entry-ic"><Zap size={20} strokeWidth={2.4} /></span>
-      <span className="dc-entry-body">
-        <b>Daily Challenge</b>
-        <span>We pick up to 15 random questions from your notes — share one link, everyone ranks, everyone earns XP</span>
-      </span>
-      <ArrowRight size={18} strokeWidth={2.4} className="dc-entry-go" />
-    </button>
-  );
-  const dailySheet = showDaily && <DailyChallengeSheet onClose={() => setShowDaily(false)} />;
-
   // ── Empty state: no saved exam yet ────────────────────────────────────────
   if (!exam) {
     return (
@@ -111,9 +95,7 @@ export default function ExamHub({ exam, source, onBack, onStart, onRegenerate, o
               <button className="exr-btn primary big" onClick={onBuild}>Build a mock exam ✨</button>
             )}
           </div>
-          {dailyEntry}
         </div>
-        {dailySheet}
       </div>
     );
   }
@@ -179,7 +161,6 @@ export default function ExamHub({ exam, source, onBack, onStart, onRegenerate, o
           {savedSession ? "Continue exam" : stats ? "Retake exam" : "Start exam"} →
         </button>
 
-        {dailyEntry}
 
         {/* Challenge friends — share a link, async leaderboard (owner only) */}
         {canChallenge && (
@@ -276,7 +257,6 @@ export default function ExamHub({ exam, source, onBack, onStart, onRegenerate, o
         )}
       </div>
 
-      {dailySheet}
       {showChallenge && exam?.id && (
         <CreateChallengeSheet
           exam={exam}

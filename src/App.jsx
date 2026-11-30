@@ -171,6 +171,7 @@ const SettingsPage = lazyWithRetry(() => import("./features/settings/SettingsPag
 const ReferScreen = lazyWithRetry(() => import("./features/settings/ReferScreen.jsx"));
 
 const ClinicalCases = lazyWithRetry(() => import("./features/clinicalCases/VirtualPatient.jsx"));
+const ArenaHub = lazyWithRetry(() => import("./features/arena/ArenaHub.jsx"));
 const DrugReference = lazyWithRetry(() => import("./features/drugReference/DrugReference.jsx"));
 const LabValues = lazyWithRetry(() => import("./features/labValues/LabValues.jsx"));
 const MedicalCalculators = lazyWithRetry(() => import("./features/medicalCalculators/MedicalCalculators.jsx"));
@@ -9183,6 +9184,14 @@ function App() {
           onBack={() => setTab("settings")}
         />
         </Suspense>
+      )}
+
+      {tab === "arena" && (
+        <ErrorBoundary>
+          <Suspense fallback={<TabSkeleton />}>
+            <ArenaHub token={token} subjects={subjects} onBack={goBack} />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {tab === "clinical-cases" && (

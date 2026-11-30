@@ -55,16 +55,20 @@ function parseJson(v) {
   try { return JSON.parse(v); } catch { return null; }
 }
 
-/** Every usable question across the user's own + saved MCQ sets and their own mock exams. */
-async function gatherDailyPool(userId, subject = null) {
+/** Every usable question across the user's own + saved practice-question (MCQ)
+ * sets. Mock exams are deliberately excluded — the daily is a practice
+ * challenge, not an exam. Pass resourceIds to restrict the pool to the
+ * materials the user picked in the Arena. */
+async function gatherDailyPool(userId, subject = null, resourceIds = null) {
   const rows = await prisma.resource.findMany({
     where: {
-      contentType: { in: ["mcq", "exam"] },
-      OR: [{ uploadedBy: userId }, { bookmarks: { some: { userId } } }],
-      NOT: { contentType: "exam", uploadedBy: { not: userId } },
+      contentType: "mcq",
+      ...(Array.isArray(resourceIds) && resourceIds.length
+        ? { id: { in: resourceIds } }
+        : { OR: [{ uploadedBy: userId }, { bookmarks: { some: { userId } } }] }),
       ...(subject ? { subject: { equals: subject, mode: "insensitive" } } : {}),
     },
-    select: { subject: true, contentType: true, mcqData: true },
+    select: { id: true, subject: true, contentType: true, mcqData: true },
     orderBy: { updatedAt: "desc" },
     take: 200,
   });
@@ -72,13 +76,7 @@ async function gatherDailyPool(userId, subject = null) {
   const pool = [];
   for (const r of rows) {
     const data = parseJson(r.mcqData);
-    let list;
-    if (r.contentType === "exam") {
-      if (isDailyPayload(data)) continue; // never recycle yesterday's daily
-      list = Array.isArray(data?.questions) ? data.questions : [];
-    } else {
-      list = Array.isArray(data) ? data : [];
-    }
+    const list = Array.isArray(data) ? data : [];
     for (const raw of list) {
       const q = toExamQuestion(raw);
       if (!q) continue;
@@ -225,9 +223,30 @@ router.get("/daily/pool", requireAuth, async (req, res) => {
 router.post("/daily", requireAuth, async (req, res) => {
   try {
     const userId = req.user.sub;
-    const { count = "surprise", subject = null, groupId = null, replace = false } = req.body || {};
+    const { count = "surprise", subject = null, groupId = null, replace = false, resourceIds = null } = req.body || {};
     if (groupId && !(await memberOf(groupId, userId))) {
       return res.status(403).json({ error: "You're not a member of that group" });
+    }
+
+    // Material selection: when the user picks sets in the Arena, every id must
+    // be an MCQ set they own, bookmarked, or that's approved/public — same rule
+    // as hosting a live quiz.
+    let pickIds = null;
+    if (Array.isArray(resourceIds) && resourceIds.length) {
+      pickIds = [...new Set(resourceIds.map(String))].slice(0, 10);
+      const rows = await prisma.resource.findMany({
+        where: { id: { in: pickIds } },
+        select: { id: true, contentType: true, uploadedBy: true, status: true, mcqData: true, bookmarks: { where: { userId }, select: { userId } } },
+      });
+      if (rows.length !== pickIds.length) {
+        return res.status(400).json({ error: "One of those materials isn't available anymore" });
+      }
+      for (const r of rows) {
+        const accessible = r.uploadedBy === userId || r.status === "approved" || r.bookmarks.length > 0;
+        if (r.contentType !== "mcq" || !r.mcqData || !accessible) {
+          return res.status(403).json({ error: "You can't use one of those materials for a challenge" });
+        }
+      }
     }
 
     const live = await findLiveDaily(userId);
@@ -247,10 +266,10 @@ router.post("/daily", requireAuth, async (req, res) => {
     const target = Math.min(wanted, DAILY_MAX_QUESTIONS);
 
     const subj = typeof subject === "string" && subject.trim() ? subject.trim() : null;
-    const pool = await gatherDailyPool(userId, subj);
+    const pool = await gatherDailyPool(userId, subj, pickIds);
     if (pool.length < DAILY_MIN_QUESTIONS) {
       return res.status(400).json({
-        error: `You need at least ${DAILY_MIN_QUESTIONS} questions${subj ? ` in ${subj}` : ""} to run a daily challenge — you have ${pool.length}. Generate a practice set from your notes first.`,
+        error: `You need at least ${DAILY_MIN_QUESTIONS} questions${subj ? ` in ${subj}` : ""} to run a daily challenge — you have ${pool.length}${pickIds ? " in the materials you picked" : ""}. Generate a practice set from your notes first.`,
         code: "pool_too_small",
         poolSize: pool.length,
       });
@@ -270,7 +289,7 @@ router.post("/daily", requireAuth, async (req, res) => {
       config: {
         name,
         timeLimitMin: Math.max(5, Math.ceil(questions.length * 0.8)),
-        mode: "exam",
+        mode: "practice",
         shuffleQuestions: true,
         shuffleOptions: true,
         passMarkPct: 50,
@@ -292,13 +311,9 @@ router.post("/daily", requireAuth, async (req, res) => {
         shareToken: crypto.randomBytes(9).toString("base64url"),
         mcqData: payload,
         status: "private",
+        tags: ["arena-daily"], // hidden from My Space lists — the paper lives in the challenge
       },
     });
-    await prisma.resourceBookmark.upsert({
-      where: { resourceId_userId: { resourceId: resource.id, userId } },
-      create: { resourceId: resource.id, userId },
-      update: {},
-    }).catch(() => {});
 
     const challenge = await prisma.examChallenge.create({
       data: {

@@ -85,7 +85,7 @@ export const TAB_LABELS = {
   analytics: "📊 Progress", classroom: "🏫 Classroom",
   outline: "📋 Course Outline", keys: "🔑 Keys", invites: "✉️ Invites", admin: "⚙️ Admin",
   flashcards: "🃏 Flashcards", lecturers: "👨‍⚕️ Clinicians",
-  leaderboard: "🏆 Leaderboard", gamification: "⚔️ Arena",
+  leaderboard: "🏆 Leaderboard", gamification: "⚔️ Arena", arena: "⚔️ The Arena",
   notes: "📝 Notes", achievements: "🏅 Badges", timetable: "🗓️ Schedule",
   cheatsheet: "🦉 Cheat Sheet", discuss: "💬 Discussion", settings: "⚙️ Settings",
   profile: "👤 Profile", lectures: "🎓 Lectures",
