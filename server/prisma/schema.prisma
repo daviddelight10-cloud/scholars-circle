@@ -187,6 +187,7 @@ model User {
   arenaDuelsReceived ArenaDuel[] @relation("ArenaDuelOpponent")
   streakPairsA       StreakPair[] @relation("StreakPairA")
   streakPairsB       StreakPair[] @relation("StreakPairB")
+  arenaNotices       ArenaNotice[]
   duelAnswers      DuelAnswer[]
   challengeEntries WeeklyChallengeEntry[]
   wallPosts        WallPost[]
@@ -2719,4 +2720,20 @@ model StreakPair {
 
   @@unique([userAId, userBId])
   @@index([userBId, status])
+}
+
+// In-app mirror of arena pushes — a denied push permission must not erase
+// the duel invites, overtaken nudges and pact pings.
+model ArenaNotice {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String    @default("")
+  tag       String?
+  data      Json?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt, createdAt])
 }

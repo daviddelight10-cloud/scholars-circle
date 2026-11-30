@@ -2,14 +2,22 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ChevronLeft, Zap, Swords, Radio, Users, Timer, Trophy,
-  ChevronRight, Flame, Share2,
+  ChevronRight, Flame, Share2, Bell,
 } from "lucide-react";
-import { getArenaSummary, declineDuel } from "./arenaApi.js";
+import { getArenaSummary, declineDuel, getInbox, markInboxRead } from "./arenaApi.js";
 import DailyChallengeSheet from "../exam/DailyChallengeSheet.jsx";
 import ArenaDuelSheet from "./ArenaDuelSheet.jsx";
 import { GoLiveSheet } from "../feed/Composer.jsx";
 import "./arena.css";
 import StreakPairCard from "./StreakPairCard.jsx";
+
+function agoShort(ts) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(ts)) / 60000));
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h}h` : `${Math.round(h / 24)}d`;
+}
 
 function timeLeft(deadline) {
   const ms = new Date(deadline) - Date.now();
@@ -36,6 +44,23 @@ export default function ArenaHub({ token, subjects, onBack }) {
   }, [token]);
 
   useEffect(() => { load(); }, [load]);
+
+  const [inbox, setInbox] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    getInbox().then((d) => {
+      if (!alive) return;
+      setInbox(d.items || []);
+      if (d.unread > 0) markInboxRead().then(() => alive && load()).catch(() => {});
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [load]);
+
+  const openNotice = (n) => {
+    const d = n.data || {};
+    if (d.liveCode) navigate(`/live/${d.liveCode}`);
+    else if (d.url && d.url.startsWith("/exam/")) navigate(d.url);
+  };
   // Refresh when the user comes back from a room/challenge.
   useEffect(() => {
     const onFocus = () => load();
@@ -89,6 +114,21 @@ export default function ArenaHub({ token, subjects, onBack }) {
           </span>
         </button>
       </div>
+
+      {inbox.length > 0 && (
+        <section className="arena-sec">
+          <h2><Bell size={14} /> Activity</h2>
+          {inbox.slice(0, 6).map((n) => (
+            <button key={n.id} type="button" className={`arena-row arena-notice${n.readAt ? "" : " unread"}`} onClick={() => openNotice(n)}>
+              <span className="arena-row-t">
+                <strong>{n.title}</strong>
+                <small>{n.body}</small>
+              </span>
+              <small className="arena-notice-when">{agoShort(n.createdAt)}</small>
+            </button>
+          ))}
+        </section>
+      )}
 
       <StreakPairCard />
 

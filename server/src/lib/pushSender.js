@@ -19,6 +19,7 @@ export function isPushConfigured() {
  * @param {{category?:string}} options - optional, will respect user preferences
  */
 export async function sendPushToUser(userId, payload, options = {}) {
+  if (userId && payload?.title && options.inbox) await recordNotice(userId, payload);
   if (!configured) return { sent: 0, skipped: "not_configured" };
   if (!userId || !payload?.title) return { sent: 0, skipped: "invalid_args" };
 
@@ -91,6 +92,23 @@ export async function sendPushToUser(userId, payload, options = {}) {
   }
 
   return { sent, dead: deadIds.length };
+}
+
+/**
+ * In-app mirror of a push (options.inbox). A newer notice with the same tag
+ * replaces an unread one, so repeated nudges don't stack up.
+ */
+async function recordNotice(userId, payload) {
+  try {
+    if (payload.tag) {
+      await prisma.arenaNotice.deleteMany({ where: { userId, tag: payload.tag, readAt: null } });
+    }
+    await prisma.arenaNotice.create({
+      data: { userId, title: payload.title, body: payload.body || "", tag: payload.tag || null, data: payload.data || undefined },
+    });
+  } catch (e) {
+    console.warn("[push] inbox record failed:", e?.message);
+  }
 }
 
 /**

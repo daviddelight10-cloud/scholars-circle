@@ -1119,6 +1119,10 @@ router.post("/quiz-attempts", requireAuth, xpAttemptLimiter, async (req, res) =>
           // Podium — top 3 with at least 3 finishers on the board.
           if (challengeRank && challengeRank <= 3 && challengeTakers >= 3) {
             await awardBadge(uid, "arena_podium").catch(() => {});
+            const { postArenaActivity } = await import("../lib/arenaFeed.js");
+            const medal = challengeRank === 1 ? "🥇 took #1" : challengeRank === 2 ? "🥈 placed #2" : "🥉 placed #3";
+            const pctNow = total > 0 ? Math.round((score / total) * 100) : 0;
+            await postArenaActivity(uid, `${medal} of ${challengeTakers} in the daily challenge with ${pctNow}% ⚡`);
           }
 
           // Arena regular — daily finishes on 7 distinct UTC days in the last week.
@@ -1157,9 +1161,9 @@ router.post("/quiz-attempts", requireAuth, xpAttemptLimiter, async (req, res) =>
                   title: `${me?.fullName || me?.username || "Someone"} just beat your ${theirPct}%`,
                   body: `They scored ${myPct}% in the daily — ${hoursLeft}h left, but your attempt is spent. Share it wider and take the board back.`,
                   tag: `overtaken-${challenge.id}`,
-                  data: { url: `/exam/${challenge.token}`, examChallenge: challenge.token },
+                  data: { tab: "arena", url: `/exam/${challenge.token}`, examChallenge: challenge.token },
                 },
-                { category: "social" }
+                { category: "social", inbox: true }
               ).catch(() => {});
             }
           }

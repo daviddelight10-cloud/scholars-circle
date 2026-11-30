@@ -48,3 +48,10 @@ export function respondStreakPair(pairId, accept) {
 export function endStreakPair(pairId) {
   return req("/api/arena/streakpair/end", { method: "POST", body: { pairId } });
 }
+
+export function getInbox() {
+  return req("/api/arena/inbox");
+}
+export function markInboxRead() {
+  return req("/api/arena/inbox/read", { method: "POST" });
+}

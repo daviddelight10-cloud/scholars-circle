@@ -137,7 +137,16 @@ router.get("/summary", requireAuth, async (req, res) => {
 
     const live = liveNow(uid);
 
+    const [inboxUnread, pactInvites] = await Promise.all([
+      prisma.arenaNotice.count({ where: { userId: uid, readAt: null } }).catch(() => 0),
+      prisma.streakPair.count({
+        where: { status: "pending", inviterId: { not: uid }, OR: [{ userAId: uid }, { userBId: uid }] },
+      }).catch(() => 0),
+    ]);
+
     res.json({
+      inboxUnread,
+      pactInvites,
       liveNow: live.slice(0, 5),
       liveCount: live.length,
       openChallenges: openChallenges.slice(0, 8),
@@ -148,6 +157,29 @@ router.get("/summary", requireAuth, async (req, res) => {
   } catch (err) {
     console.error("arena summary error:", err);
     res.status(500).json({ error: "Couldn't load the arena" });
+  }
+});
+
+// ── In-app inbox: mirror of arena pushes ──
+router.get("/inbox", requireAuth, async (req, res) => {
+  try {
+    const items = await prisma.arenaNotice.findMany({
+      where: { userId: req.user.sub },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    });
+    res.json({ items, unread: items.filter((i) => !i.readAt).length });
+  } catch (err) {
+    res.status(500).json({ error: "Couldn't load notifications" });
+  }
+});
+
+router.post("/inbox/read", requireAuth, async (req, res) => {
+  try {
+    await prisma.arenaNotice.updateMany({ where: { userId: req.user.sub, readAt: null }, data: { readAt: new Date() } });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: "Couldn't mark read" });
   }
 });
 
@@ -254,7 +286,7 @@ router.post("/duel", requireAuth, async (req, res) => {
           body: `${mcq.title} — ${room.settings.numQuestions} questions, head to head. You have 10 minutes.`,
           tag: `duel-invite-${duel.id}`,
           data: { tab: "arena", liveCode: room.code, duelId: duel.id },
-        }, { category: "social" });
+        }, { category: "social", inbox: true });
       } catch (e) {
         console.warn("[duel] invite push failed:", e?.message);
       }

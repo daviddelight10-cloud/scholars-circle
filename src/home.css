@@ -386,32 +386,59 @@ html[data-theme="light"] .hm-nudge { color: #92610a; }
   background: rgba(255,181,71,.1); border: 1px solid rgba(255,181,71,.28);
 }
 
-/* Arena card */
+/* Arena card — the loudest thing under the hero, on purpose */
 .hm-arena {
-  margin-top: 10px; display: flex; align-items: center; gap: 11px; padding: 12px 13px;
-  border-radius: 15px; cursor: pointer; position: relative; border: 1px solid rgba(255,181,71,.32);
-  background: linear-gradient(120deg, rgba(255,181,71,.14), rgba(255,181,71,.04) 60%, var(--app-tint-soft));
-  transition: .15s; text-align: left; width: 100%; font-family: inherit; color: inherit;
+  margin-top: 12px; display: flex; align-items: center; gap: 13px; padding: 16px 15px;
+  border-radius: 20px; cursor: pointer; position: relative; overflow: hidden;
+  border: 1px solid rgba(255,181,71,.55);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(255,181,71,.30), transparent 55%),
+    linear-gradient(120deg, rgba(255,120,60,.16), rgba(255,181,71,.07) 60%, var(--app-tint-soft));
+  box-shadow: 0 6px 24px rgba(255,150,40,.16), inset 0 1px 0 rgba(255,255,255,.08);
+  transition: transform .15s; text-align: left; width: 100%; font-family: inherit; color: inherit;
 }
-.hm-arena:active { transform: scale(.985); }
+.hm-arena::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 35%, rgba(255,255,255,.14) 50%, transparent 65%);
+  transform: translateX(-120%); animation: hm-arena-sheen 4.5s ease-in-out infinite;
+}
+@keyframes hm-arena-sheen { 0%, 55% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+.hm-arena:active { transform: scale(.98); }
+.hm-arena.urgent { border-color: rgba(255,107,138,.7); box-shadow: 0 6px 28px rgba(255,90,120,.28), inset 0 1px 0 rgba(255,255,255,.08); animation: hm-arena-throb 2.2s ease-in-out infinite; }
+@keyframes hm-arena-throb { 0%,100% { box-shadow: 0 6px 22px rgba(255,90,120,.18); } 50% { box-shadow: 0 6px 34px rgba(255,90,120,.42); } }
 .hm-arena-ic {
-  width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center; color: var(--c-ffb547);
-  background: rgba(255,181,71,.14); border: 1px solid rgba(255,181,71,.32);
+  position: relative; width: 50px; height: 50px; border-radius: 16px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; color: #1b1203;
+  background: linear-gradient(145deg, #ffcf6b, #ff9a3d); box-shadow: 0 4px 14px rgba(255,150,40,.45);
+}
+.hm-arena-badge {
+  position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 5px;
+  border-radius: 999px; background: #ff3d6b; color: #fff; font-size: 11px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center; border: 2px solid var(--app-bg, #0b0d14);
 }
 .hm-arena-t { flex: 1; min-width: 0; }
-.hm-arena-t h3 { font-family: var(--hm-font-display); font-size: 12.5px; font-weight: 700; margin: 0; }
-.hm-arena-t p { font-size: 10px; color: var(--hm-muted); margin: 2px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hm-arena-go { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: var(--c-ffb547); white-space: nowrap; }
-.hm-arena-live {
-  display: inline-flex; align-items: center; gap: 4px; margin-top: 3px;
-  font-family: var(--hm-font-mono); font-size: 8.5px; font-weight: 700; color: #ff6b8a;
+.hm-arena-eyebrow {
+  display: inline-flex; align-items: center; gap: 4px; font-family: var(--hm-font-mono);
+  font-size: 9px; font-weight: 800; letter-spacing: .12em; color: var(--c-ffb547);
 }
-.hm-arena-live i {
-  width: 6px; height: 6px; border-radius: 50%; background: #ff6b8a;
-  animation: hm-arena-pulse 1.6s ease-in-out infinite;
+.hm-arena-t h3 { font-family: var(--hm-font-display); font-size: 15px; font-weight: 800; margin: 3px 0 0; line-height: 1.2; }
+.hm-arena-t p { font-size: 11.5px; color: var(--hm-muted); margin: 3px 0 0; line-height: 1.35; }
+.hm-arena-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.hm-arena-chips span {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
+  font-size: 10px; font-weight: 700; color: var(--c-ffb547); background: rgba(255,181,71,.12); border: 1px solid rgba(255,181,71,.25);
 }
+.hm-arena-chips span.live { color: #ff6b8a; background: rgba(255,107,138,.12); border-color: rgba(255,107,138,.3); }
+.hm-arena-chips span.live i { width: 6px; height: 6px; border-radius: 50%; background: #ff6b8a; animation: hm-arena-pulse 1.6s ease-in-out infinite; }
+.hm-arena-go {
+  width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  color: #1b1203; background: var(--c-ffb547); animation: hm-arena-nudge 2s ease-in-out infinite;
+}
+@keyframes hm-arena-nudge { 0%,100% { transform: translateX(0); } 50% { transform: translateX(3px); } }
 @keyframes hm-arena-pulse { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) {
+  .hm-arena, .hm-arena::after, .hm-arena-go, .hm-arena-chips span.live i { animation: none !important; }
+}
 
 /* sections — tighter within a tier, wider between tiers */
 .hm-section { margin-top: 22px; }
@@ -786,8 +813,8 @@ html[data-theme="light"] .hm-nudge { color: #92610a; }
   .hm-f-name h3 { font-size: 14px; }
   .hm-f-line { font-size: 10px; }
   .hm-f-reason { font-size: 10px; }
-  .hm-arena-t h3 { font-size: 14px; }
-  .hm-arena-t p { font-size: 11px; }
+  .hm-arena-t h3 { font-size: 17px; }
+  .hm-arena-t p { font-size: 12.5px; }
   .hm-insight { font-size: 12px; }
   .hm-lib-card h3 { font-size: 14px; }
   .hm-lib-card p { font-size: 11px; }

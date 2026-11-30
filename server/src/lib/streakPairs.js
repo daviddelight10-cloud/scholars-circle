@@ -57,8 +57,8 @@ export async function tickPairsForUser(userId) {
             title: `${me?.fullName || me?.username || "Your partner"} studied today`,
             body: `Don't drop ${n} — one practice run keeps it alive.`,
             tag: `streakpair-${p.id}`,
-            data: { url: "/app?tab=arena" },
-          }, { category: "social" }).catch(() => {});
+            data: { tab: "arena" },
+          }, { category: "social", inbox: true }).catch(() => {});
         }).catch(() => {});
       }
       await prisma.streakPair.update({ where: { id: p.id }, data });

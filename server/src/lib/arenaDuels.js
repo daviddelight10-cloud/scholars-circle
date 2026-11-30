@@ -84,7 +84,13 @@ export async function finalizeDuel(room) {
           body: `${outcome.hostPts}–${outcome.oppPts} pts · +${stake} XP${p.won ? " — winner's stake" : ""}. Rematch?`,
           tag: `duel-${duel.id}`,
           data: { tab: "arena", duelId: duel.id },
-        }, { category: "social" });
+        }, { category: "social", inbox: true });
+        if (p.won) {
+          const myPts = p.id === duel.hostId ? outcome.hostPts : outcome.oppPts;
+          const theirPts = p.id === duel.hostId ? outcome.oppPts : outcome.hostPts;
+          const { postArenaActivity } = await import("./arenaFeed.js");
+          await postArenaActivity(p.id, `won a live duel against ${rival}, ${myPts}–${theirPts} ⚔️`);
+        }
       } catch (e) {
         console.warn("[duel] finalize side-effects failed:", e?.message);
       }

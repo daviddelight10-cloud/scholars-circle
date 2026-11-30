@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Swords, Search, ChevronRight, X, Zap, Flame } from "lucide-react";
+import { Swords, Search, ChevronRight, Zap, Flame } from "lucide-react";
+import { FdSheet } from "../feed/feedUi.jsx";
 import { searchPeers, createDuel } from "./arenaApi.js";
 import { MaterialPicker } from "../feed/Composer.jsx";
 import { mcqVariant, mcqQuestionCount } from "../live-quiz/liveQuizApi.js";
-import { useOverlayBackClose } from "../../hooks/useOverlayBackClose.js";
 import "./arena.css";
 
 /**
@@ -13,7 +13,6 @@ import "./arena.css";
  * then answer the same questions live, head to head.
  */
 export default function ArenaDuelSheet({ onClose }) {
-  useOverlayBackClose(onClose, { open: true });
   const navigate = useNavigate();
 
   const [q, setQ] = useState("");
@@ -60,20 +59,26 @@ export default function ArenaDuelSheet({ onClose }) {
   };
 
   return (
-    <div className="exr-sheet-bg" onClick={onClose}>
-      <div className="exr-sheet arena-duel-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="exr-sheet-grab" />
-
+    <>
+      <FdSheet
+        title="Duel — live 1v1"
+        onClose={onClose}
+        className="arena-duel-sheet"
+        footer={opponent ? (
+          <div>
+            {err && <div className="adu-err">{err}</div>}
+            <button type="button" className="adu-send" style={{ width: "100%" }} disabled={!mcq || busy} onClick={send}>
+              {busy ? "Opening the arena…" : `Challenge ${(opponent.fullName || opponent.username || "").split(" ")[0]}`}
+            </button>
+            <div className="adu-note" style={{ textAlign: "center" }}>They get a push — 10 minutes to take the seat.</div>
+          </div>
+        ) : null}
+      >
         <div className="adu-head">
           <span className="adu-orb"><Swords size={20} strokeWidth={2.3} /></span>
-          <div>
-            <div className="adu-title">Duel — live 1v1</div>
-            <div className="adu-sub">Same questions, same clock. Winner takes +20 XP.</div>
-          </div>
-          <button type="button" className="adu-x" onClick={onClose} aria-label="Close"><X size={17} /></button>
+          <div className="adu-sub" style={{ fontSize: 12 }}>Same questions, same clock. Winner takes +20 XP.</div>
         </div>
 
-        {/* step 1 — opponent */}
         <div className="adu-label">Your rival</div>
         {opponent ? (
           <div className="adu-picked">
@@ -85,11 +90,7 @@ export default function ArenaDuelSheet({ onClose }) {
           <>
             <div className="adu-search">
               <Search size={14} />
-              <input
-                placeholder="Search people you follow…"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
+              <input placeholder="Search people you follow…" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
             <div className="adu-peers">
               {!peers && <div className="adu-note">Loading…</div>}
@@ -110,7 +111,6 @@ export default function ArenaDuelSheet({ onClose }) {
           </>
         )}
 
-        {/* step 2 — material */}
         {opponent && (
           <>
             <div className="adu-label">The battleground</div>
@@ -125,23 +125,9 @@ export default function ArenaDuelSheet({ onClose }) {
                 <Zap size={14} /> Pick a practice set
               </button>
             )}
-
-            {err && <div className="adu-err">{err}</div>}
-
-            <button
-              type="button"
-              className="adu-send"
-              disabled={!mcq || busy}
-              onClick={send}
-            >
-              {busy ? "Opening the arena…" : `Challenge ${(opponent.fullName || opponent.username || "").split(" ")[0]}`}
-            </button>
-            <div className="adu-note" style={{ textAlign: "center" }}>
-              They get a push — 10 minutes to take the seat.
-            </div>
           </>
         )}
-      </div>
+      </FdSheet>
 
       {pickerOpen && (
         <MaterialPicker
@@ -150,6 +136,6 @@ export default function ArenaDuelSheet({ onClose }) {
           onClose={() => setPickerOpen(false)}
         />
       )}
-    </div>
+    </>
   );
 }

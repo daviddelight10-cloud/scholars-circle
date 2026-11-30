@@ -54,8 +54,8 @@ router.post("/streakpair/invite", requireAuth, async (req, res) => {
         title: `${me?.fullName || me?.username || "Someone"} wants a streak pact`,
         body: "Study every day together — miss a day and the shared flame dies.",
         tag: `streakpair-invite-${pair.id}`,
-        data: { url: "/app?tab=arena" },
-      }, { category: "social" }).catch(() => {});
+        data: { tab: "arena" },
+      }, { category: "social", inbox: true }).catch(() => {});
     }).catch(() => {});
     res.json({ ok: true, pairId: pair.id });
   } catch (e) {
