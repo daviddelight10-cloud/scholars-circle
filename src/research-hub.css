@@ -2834,41 +2834,55 @@ html[data-theme="light"] .mc-row-new-txt { color: #8a5a00; }
 .mc-p-card {
   background: linear-gradient(180deg, var(--c-1c1c1e), var(--c-161618));
   border: 1px solid var(--mc-border); border-left: 3px solid var(--mc-pink);
-  border-radius: 16px; padding: 14px; margin-bottom: 12px;
+  border-radius: 14px; padding: 11px 12px; margin-bottom: 10px;
   cursor: pointer; transition: all .18s;
   box-shadow: 0 6px 20px rgba(0,0,0,.3), inset 0 1px 0 var(--app-tint-soft);
 }
 .mc-p-card:hover { border-color: var(--app-border); transform: translateY(-2px); }
-.mc-p-top { display: flex; gap: 12px; }
+/* Meaningful edge, same as folder cards: gold = your school, blue = lecturer */
+.mc-p-card.acc-uni { border-left-color: var(--mc-accent); }
+.mc-p-card.acc-lec { border-left-color: var(--mc-blue); }
+.mc-p-top { display: flex; gap: 10px; }
 .mc-p-main { flex: 1; min-width: 0; }
 .mc-p-main h3 {
-  font-size: 15.5px; font-weight: 700; line-height: 1.35; margin: 0;
+  font-size: 14.5px; font-weight: 700; line-height: 1.3; margin: 0;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.mc-p-subline { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.mc-p-subline { display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
 .mc-subj {
   font-size: 10.5px; font-weight: 800; letter-spacing: .03em;
   color: var(--c-ff7ba3); background: rgba(255,92,138,.1);
   border: 1px solid rgba(255,92,138,.3);
-  padding: 3px 10px; border-radius: 999px;
+  padding: 2px 9px; border-radius: 999px;
 }
 .mc-src { font-size: 11px; color: var(--mc-muted); }
-.mc-p-facts {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  margin-top: 12px; font-size: 12px; color: var(--mc-muted);
-}
 .mc-fmt {
   font-size: 10px; font-weight: 800; letter-spacing: .06em;
   color: var(--c-ff7ba3); background: rgba(255,92,138,.1);
   border: 1px solid rgba(255,92,138,.3);
-  padding: 3px 9px; border-radius: 7px;
+  padding: 2px 8px; border-radius: 7px;
 }
-.mc-f { color: var(--c-c9c9cb); font-weight: 600; }
-.mc-dot { color: #4A4A4C; }
-.mc-p-facts .mc-spacer { flex: 1; }
-.mc-stat { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: var(--mc-muted); }
+/* Uploader footer — same anatomy as the folder card's, tighter */
+.mc-p-foot {
+  display: flex; align-items: center; gap: 8px;
+  margin-top: 9px; padding-top: 8px;
+  border-top: 1px solid var(--app-tint-soft);
+  min-width: 0;
+}
+.mc-p-foot .mc-spacer { flex: 1; }
+.mc-ava.sm { width: 22px; height: 22px; font-size: 10.5px; }
+.mc-p-foot .mc-by-name {
+  max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mc-p-meta {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 11px; color: var(--mc-muted); flex-shrink: 0;
+}
+.mc-p-meta .mc-stat .mc-ic { width: 12px; height: 12px; }
+.mc-p-date { color: var(--mc-muted); font-weight: 600; }
+.mc-stat { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--mc-muted); }
 .mc-stat .mc-ic { width: 13px; height: 13px; }
-.mc-p-progress { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.mc-p-progress { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .mc-p-bar { flex: 1; height: 5px; border-radius: 99px; background: var(--app-border); overflow: hidden; }
 .mc-p-fill {
   height: 100%; border-radius: 99px;

@@ -111,3 +111,28 @@ export function tileTintStyle(seed) {
     color: c,
   };
 }
+
+// Case-insensitive equality for filter matching — "BIOCHEMISTRY" the same
+// as "biochemistry". User-typed vocabulary fragments across casing; every
+// filter comparison folds case so the fragment groups stay one logical value.
+export function eqFold(a, b) {
+  return (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+}
+
+// Canonical display vocabulary from user-typed strings: groups exact values
+// case-insensitively and picks the most common exact casing in each group as
+// the display variant. One chip per logical value, best-guess spelling.
+export function canonicalVocabulary(values) {
+  const groups = new Map(); // lowercase -> Map(exact -> count)
+  for (const raw of values) {
+    const exact = (raw || "").trim();
+    if (!exact) continue;
+    const key = exact.toLowerCase();
+    if (!groups.has(key)) groups.set(key, new Map());
+    const variants = groups.get(key);
+    variants.set(exact, (variants.get(exact) || 0) + 1);
+  }
+  return [...groups.values()]
+    .map((variants) => [...variants.entries()].sort((a, b) => b[1] - a[1])[0][0])
+    .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+}

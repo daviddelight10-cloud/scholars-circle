@@ -1,5 +1,6 @@
-import { memo } from "react";
+import { memo, useCallback } from "react";
 import McIcon from "./McIcon.jsx";
+import AvatarMark from "../../components/AvatarMark.jsx";
 import { getPdfReadingProgress } from "../../lib/researchUtils.js";
 
 function formatDate(dateStr) {
@@ -22,8 +23,10 @@ function freshnessTag(resource) {
 }
 
 /**
- * Community PDF card — prototype "p-card".
- * Shows local reading progress (Open / Resume·% / Read again) and bookmark toggle.
+ * Community PDF card — compact two-row layout.
+ * Row 1: tile + title/subline + ⋮ actions. Row 2: uploader identity
+ * (tappable → profile sheet, same as folder cards) + save pill.
+ * Facts (date, views) fold into the uploader line as muted meta.
  */
 function PdfCard({
   resource,
@@ -32,14 +35,24 @@ function PdfCard({
   onOpen,
   onToggleBookmark,
   onOpenActions,
+  onOpenProfile,
+  isUserUni,
 }) {
   const progress = getPdfReadingProgress(resource.fileUrl);
   const fresh = freshnessTag(resource);
   const saveCount = resource._count?.bookmarks ?? 0;
   const dateLabel = formatDate(resource.createdAt);
 
+  const uploader = resource.uploader || {};
+  const isLecturer = uploader.role === "LECTURER" || uploader.role === "TEACHER";
+  const isVerified = isLecturer && (uploader.lecturerProfile?.isVerified !== false);
+  const displayName = uploader.lecturerProfile?.fullName || uploader.userProfile?.fullName || uploader.username || null;
+  const accent = isLecturer ? "acc-lec" : isUserUni ? "acc-uni" : "";
+
+  const stop = useCallback((e) => e.stopPropagation(), []);
+
   return (
-    <div className="mc-p-card" onClick={() => onOpen(resource)}>
+    <div className={`mc-p-card ${accent}`} onClick={() => onOpen(resource)}>
       <div className="mc-p-top">
         <div className="mc-tile pdf">
           <McIcon name="filetext" />
@@ -48,26 +61,16 @@ function PdfCard({
           <h3>{resource.title}</h3>
           <div className="mc-p-subline">
             {resource.subject && <span className="mc-subj">{resource.subject}</span>}
-            <span className="mc-src">{resource.university?.name || "Your School"}</span>
+            {resource.university?.name && <span className="mc-src">{resource.university.name}</span>}
             {fresh && <span className={`mc-tag ${fresh.cls}`}>{fresh.label}</span>}
             {(resource.tags || []).slice(0, 2).map((t) => (
               <span key={t} className={`mc-tag${t === "past-question" ? " mc-tag-pq" : " mc-tag-t"}`}>
                 {t === "past-question" ? "📋 " : ""}{t}
               </span>
             ))}
+            {resource.isPremium && <span className="mc-fmt">PREMIUM</span>}
           </div>
         </div>
-        {onToggleBookmark && (
-          <button
-            className={`mc-bmk icon${isBookmarked ? " on" : ""}`}
-            disabled={bookmarkBusy}
-            title={isBookmarked ? "Remove bookmark" : "Bookmark"}
-            onClick={(e) => { e.stopPropagation(); if (!bookmarkBusy) onToggleBookmark(resource); }}
-          >
-            <McIcon name="bookmark" filled={isBookmarked} />
-            <span>{Math.max(saveCount, isBookmarked ? 1 : 0)}</span>
-          </button>
-        )}
         {onOpenActions && (
           <button
             className="mc-c-more"
@@ -79,17 +82,42 @@ function PdfCard({
         )}
       </div>
 
-      <div className="mc-p-facts">
-        <span className="mc-fmt">PDF</span>
-        {dateLabel && (
+      <div className="mc-p-foot">
+        {displayName && onOpenProfile ? (
           <>
-            <span className="mc-f">{dateLabel}</span>
-            <span className="mc-dot">·</span>
+            <button className="mc-ava-btn" onClick={(e) => { stop(e); onOpenProfile(uploader); }} title={`View ${displayName}`}>
+              <span className="mc-ava-wrap">
+                {uploader.userProfile?.avatar
+                  ? <AvatarMark avatar={uploader.userProfile.avatar} name={displayName} size={22} className="mc-ava" style={{ background: "unset" }} />
+                  : <span className="mc-ava sm">{displayName.charAt(0).toUpperCase()}</span>}
+                {isVerified && (
+                  <span className="mc-mini-v"><McIcon name="verify" /></span>
+                )}
+              </span>
+            </button>
+            <button className="mc-who" onClick={(e) => { stop(e); onOpenProfile(uploader); }}>
+              <span className="mc-by-name">{displayName}</span>
+            </button>
           </>
-        )}
-        <span className="mc-stat"><McIcon name="eye" />{resource.viewCount || 0}</span>
+        ) : displayName ? (
+          <span className="mc-by-name">{displayName}</span>
+        ) : null}
+        <span className="mc-p-meta">
+          <span className="mc-stat"><McIcon name="eye" />{resource.viewCount || 0}</span>
+          {dateLabel && <span className="mc-p-date">{dateLabel}</span>}
+        </span>
         <span className="mc-spacer" />
-        {resource.isPremium && <span className="mc-fmt">PREMIUM</span>}
+        {onToggleBookmark && (
+          <button
+            className={`mc-bmk${isBookmarked ? " on" : ""}`}
+            disabled={bookmarkBusy}
+            title={isBookmarked ? "Remove bookmark" : "Bookmark"}
+            onClick={(e) => { e.stopPropagation(); if (!bookmarkBusy) onToggleBookmark(resource); }}
+          >
+            <McIcon name={isBookmarked ? "check" : "bookmark"} filled={isBookmarked} />
+            <span>{isBookmarked ? "Saved" : "Save"}{saveCount > 0 ? ` · ${saveCount}` : ""}</span>
+          </button>
+        )}
       </div>
 
       {progress && (

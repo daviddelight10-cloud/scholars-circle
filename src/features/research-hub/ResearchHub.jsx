@@ -7,6 +7,7 @@ import { LiveJoinSheet } from "../live-quiz/LiveJoinSheet.jsx";
 
 import { listFolders, listCommunityFolders, createFolder, getFolder, deleteFolder as apiDeleteFolder, restoreFolder as apiRestoreFolder, purgeFolder as apiPurgeFolder, getRecycleBin, bookmarkFolder as apiBookmarkFolder, unbookmarkFolder as apiUnbookmarkFolder, updateFolder as apiUpdateFolder, updateFolderBookmark as apiUpdateFolderBookmark, archiveFolder as apiArchiveFolder, unarchiveFolder as apiUnarchiveFolder, getArchiveSuggestions, moveResource as apiMoveResource, batchResources as apiBatchResources, updateResource as apiUpdateResource, manageFolderSection } from "../../lib/foldersApi";
 import { submitReport } from "../../lib/reportsApi.js";
+import { eqFold, canonicalVocabulary } from "../../lib/researchUtils.js";
 import { getMyProfile } from "../../lib/profileApi.js";
 import { setUserDepartment } from "../../lib/departments.js";
 import { haptics } from "../../lib/haptics";
@@ -1759,9 +1760,10 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     generateFromMaterial(resource, "mcqs", handleWizardStudyToolSave, null, options);
   }, [genSheetTarget, generateFromMaterial, handleWizardStudyToolSave]);
 
+  // Case-converged vocabulary: "BIOCHEMISTRY" and "biochemistry" are one
+  // logical subject — the most common exact casing becomes the chip label.
   const subjects = useMemo(() => {
-    const set = new Set(resources.filter((r) => r.status !== "rejected").map((r) => r.subject).filter(Boolean));
-    return Array.from(set).sort();
+    return canonicalVocabulary(resources.filter((r) => r.status !== "rejected").map((r) => r.subject));
   }, [resources]);
 
   const tabResources = useMemo(() => {
@@ -1784,11 +1786,13 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
   const visibleResources = useMemo(() => {
     let list = (tabResources || []).filter((r) => {
       const matchesSearch = search === "" || r.title.toLowerCase().includes(search.toLowerCase()) || r.subject.toLowerCase().includes(search.toLowerCase());
-      const matchesUni = filters.university === "all" || r.university?.name === filters.university;
-      const matchesDept = filters.department === "all" || r.department === filters.department || (r.resourceDepts && r.resourceDepts.some((rd) => rd.department.name === filters.department));
+      // Filter matching folds case — user-typed values fragment across
+      // casing ("BIOCHEMISTRY" vs "biochemistry") but mean one thing.
+      const matchesUni = filters.university === "all" || eqFold(r.university?.name, filters.university);
+      const matchesDept = filters.department === "all" || eqFold(r.department, filters.department) || (r.resourceDepts && r.resourceDepts.some((rd) => eqFold(rd.department.name, filters.department)));
       const matchesLevel = filters.level === "all" || r.level === filters.level;
       const matchesSemester = filters.semester === "all" || r.semester === filters.semester;
-      const matchesSubject = filters.subject === "all" || r.subject === filters.subject;
+      const matchesSubject = filters.subject === "all" || eqFold(r.subject, filters.subject);
       // Multiple active tags use OR semantics — a student hunting cat
       // materials wants cat1 OR cat2, not files tagged with both.
       const matchesTags = communityTags.length === 0 || communityTags.some((t) => (r.tags || []).includes(t));
@@ -1797,10 +1801,10 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     if (list.length === 0 && filters.semester !== "all" && (tabResources || []).length > 0) {
       list = (tabResources || []).filter((r) => {
         const matchesSearch = search === "" || r.title.toLowerCase().includes(search.toLowerCase()) || r.subject.toLowerCase().includes(search.toLowerCase());
-        const matchesUni = filters.university === "all" || r.university?.name === filters.university;
-        const matchesDept = filters.department === "all" || r.department === filters.department || (r.resourceDepts && r.resourceDepts.some((rd) => rd.department.name === filters.department));
+        const matchesUni = filters.university === "all" || eqFold(r.university?.name, filters.university);
+        const matchesDept = filters.department === "all" || eqFold(r.department, filters.department) || (r.resourceDepts && r.resourceDepts.some((rd) => eqFold(rd.department.name, filters.department)));
         const matchesLevel = filters.level === "all" || r.level === filters.level;
-        const matchesSubject = filters.subject === "all" || r.subject === filters.subject;
+        const matchesSubject = filters.subject === "all" || eqFold(r.subject, filters.subject);
         return matchesSearch && matchesUni && matchesDept && matchesLevel && matchesSubject;
       });
     }
@@ -1870,7 +1874,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       filtered = arr.filter((f) => folderMatchesSearch(f, q));
     }
     if (filters.university !== "all") {
-      filtered = filtered.filter((f) => f.university?.name === filters.university);
+      filtered = filtered.filter((f) => eqFold(f.university?.name, filters.university));
     }
     if (filters.level !== "all") {
       filtered = filtered.filter((f) => f.level === filters.level);
@@ -1910,7 +1914,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       filtered = lecturerFolderList.filter((f) => folderMatchesSearch(f, q) || ownerMatchesSearch(f, q));
     }
     if (filters.university !== "all") {
-      filtered = filtered.filter((f) => f.university?.name === filters.university);
+      filtered = filtered.filter((f) => eqFold(f.university?.name, filters.university));
     }
     if (filters.level !== "all") {
       filtered = filtered.filter((f) => f.level === filters.level);
@@ -1967,11 +1971,13 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     return Array.from(set).sort();
   }, [tabResources, communityFolders]);
 
+  // Case-converged — "Leadcity" and "leadcity" surface as one school chip
+  // even before the duplicate rows are merged server-side.
   const schoolOptions = useMemo(() => {
-    const set = new Set();
-    tabResources.forEach((r) => r.university?.name && set.add(r.university.name));
-    communityFolders.forEach((f) => f.university?.name && set.add(f.university.name));
-    return Array.from(set).sort();
+    return canonicalVocabulary([
+      ...tabResources.map((r) => r.university?.name),
+      ...communityFolders.map((f) => f.university?.name),
+    ]);
   }, [tabResources, communityFolders]);
 
   // Folders owned by the profile-sheet subject
@@ -2585,6 +2591,8 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
                               onOpen={(r) => handleOpen(r.shareToken)}
                               onToggleBookmark={toggleBookmark}
                               onOpenActions={openCardActions}
+                              onOpenProfile={openProfile}
+                              isUserUni={!!(userUniId && resource.universityId && String(resource.universityId) === String(userUniId))}
                             />
                           ))}
                         </div>
@@ -2707,6 +2715,8 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
                                       onOpen={(r) => handleOpen(r.shareToken)}
                                       onToggleBookmark={toggleBookmark}
                                       onOpenActions={openCardActions}
+                                      onOpenProfile={openProfile}
+                                      isUserUni={!!(userUniId && resource.universityId && String(resource.universityId) === String(userUniId))}
                                     />
                                   ))}
                                 </div>

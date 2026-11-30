@@ -74,11 +74,13 @@ router.post("/", requireAuth, requireRole("TEACHER", "LECTURER", "ADMIN"), async
     const { name, type, country, city } = req.body;
     if (!name) return res.status(400).json({ error: "name is required" });
 
-    // Case-insensitive duplicate check before creating
+    // Case-insensitive duplicate check: a match in ANY casing IS the same
+    // university — return the existing row so the caller merges onto it
+    // instead of spawning a "Leadcity"/"leadcity" duplicate.
     const existing = await prisma.university.findFirst({
       where: { name: { equals: name.trim(), mode: "insensitive" } },
     });
-    if (existing) return res.status(409).json({ error: "University already exists", existing });
+    if (existing) return res.status(200).json({ ...existing, alreadyExists: true });
 
     const uni = await prisma.university.create({
       data: {

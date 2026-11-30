@@ -128,6 +128,24 @@ function sanitizeMcqRows(rows) {
   return rows.map(sanitizeMcqRow).filter(Boolean);
 }
 
+// Case-convergence for user-typed vocabulary (subject, department): when any
+// resource already carries the value in some casing, reuse that exact
+// spelling — the filter vocabulary converges on one variant instead of
+// fragmenting into "BIOCHEMISTRY" / "biochemistry" duplicates.
+async function canonicalFieldValue(field, value) {
+  const exact = (value || "").trim();
+  if (!exact) return value;
+  try {
+    const existing = await prisma.resource.findFirst({
+      where: { [field]: { equals: exact, mode: "insensitive" } },
+      select: { [field]: true },
+    });
+    return existing?.[field] || exact;
+  } catch {
+    return exact;
+  }
+}
+
 // GET /api/resources - List resources with filters
 router.get("/", requireAuth, async (req, res) => {
   try {
@@ -178,7 +196,15 @@ router.get("/", requireAuth, async (req, res) => {
         ],
       },
       include: {
-        uploader: { select: { id: true, username: true, role: true } },
+        // Rich uploader shape — powers the document card's owner footer and
+        // the profile sheet, same as the folder community endpoints return.
+        uploader: {
+          select: {
+            id: true, username: true, role: true,
+            lecturerProfile: { select: { fullName: true, title: true, department: true, institution: true, bio: true, isVerified: true } },
+            userProfile: { select: { fullName: true, level: true, programme: true, department: true, bio: true, avatar: true } },
+          },
+        },
         university: { select: { id: true, name: true, type: true } },
         _count: { select: { bookmarks: true } },
         resourceDepts: { include: { department: { select: { id: true, name: true } } } },
@@ -1369,7 +1395,7 @@ router.post("/study-tool-save", requireAuth, async (req, res) => {
       return res.status(400).json({ error: "Title and content type are required" });
     }
 
-    const finalSubject = subject || "";
+    const finalSubject = await canonicalFieldValue("subject", subject || "");
 
     // If folderId is provided, fetch folder for metadata inheritance
     let folder = null;
@@ -2725,7 +2751,7 @@ router.post("/", requireAuth, upload.single("file"), async (req, res) => {
       return res.status(400).json({ error: "Subject is required" });
     }
 
-    const finalSubject = subject || "";
+    const finalSubject = await canonicalFieldValue("subject", subject);
 
     // Fetch user's department info for auto-filling if not provided
     const userDept = await prisma.userDepartment.findUnique({
@@ -2755,7 +2781,7 @@ router.post("/", requireAuth, upload.single("file"), async (req, res) => {
     }
 
     // Auto-fill department/level/semester from user's profile if not provided
-    const finalDept = department || userDept?.department?.name || null;
+    const finalDept = await canonicalFieldValue("department", department || userDept?.department?.name || null);
     const levelMap = { 1: "100 Level", 2: "200 Level", 3: "300 Level", 4: "400 Level", 5: "500 Level", 6: "600 Level" };
     const finalLevel = level || (userDept ? levelMap[userDept.yearLevel] || null : null);
     const finalSemester = semester || userDept?.semester || null;
@@ -3108,16 +3134,21 @@ router.patch("/:id", requireAuth, async (req, res) => {
         .slice(0, 12);
     }
 
+    // Case-converge user-typed vocabulary against existing rows so filter
+    // fragments merge instead of multiplying
+    const canonSubject = subject ? await canonicalFieldValue("subject", subject) : undefined;
+    const canonDept = department ? await canonicalFieldValue("department", department) : undefined;
+
     const updated = await prisma.resource.update({
       where: { id },
       data: {
         ...(title && { title }),
-        ...(subject && { subject }),
+        ...(subject && { subject: canonSubject }),
         ...(parsedTags !== undefined && { tags: parsedTags, tagsAutoApplied: false }),
         ...(section !== undefined && { section: typeof section === "string" && section.trim() ? section.trim().slice(0, 60) : null }),
         ...(description !== undefined && { description }),
         ...(isPremium !== undefined && { isPremium: isPremium === "true" }),
-        ...(department !== undefined && { department }),
+        ...(department !== undefined && { department: canonDept ?? department }),
         ...(level !== undefined && { level }),
         ...(semester !== undefined && { semester }),
         ...(universityId !== undefined && { universityId: universityId || null }),
