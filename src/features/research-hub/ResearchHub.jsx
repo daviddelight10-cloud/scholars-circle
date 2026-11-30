@@ -116,6 +116,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
   });
   const [resourcesError, setResourcesError] = useState(null);
   const [resourcesCursor, setResourcesCursor] = useState(null);
+  const [huntResults, setHuntResults] = useState(null); // server-driven hunt output — kept apart from browse resources so My Space never loses its materials
   const [resourcesHasMore, setResourcesHasMore] = useState(false);
   const [resourcesLoadingMore, setResourcesLoadingMore] = useState(false);
   const [search, setSearch] = useState("");
@@ -452,14 +453,18 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
 
     if (huntActive()) {
       setResourcesLoading(true);
+      // Sequence guard — rapid filter changes race; a slow earlier response
+      // must not clobber a newer one.
+      const seq = ++huntSeqRef.current;
       try {
         const params = buildHuntParams();
         params.set("take", "150");
         const response = await fetch(`${API_BASE}/api/resources?${params}`, { headers: getAuthHeaders() });
+        if (seq !== huntSeqRef.current) return; // a newer hunt is in flight
         if (response.ok) {
           const data = await response.json();
           const items = Array.isArray(data) ? data : data.items || [];
-          setResources(items);
+          setHuntResults(items);
           setResourcesCursor(Array.isArray(data) ? null : data.nextCursor || null);
           setResourcesHasMore(!Array.isArray(data) && !!data.nextCursor);
         } else if (response.status === 401) {
@@ -556,10 +561,12 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       if (response.ok) {
         const data = await response.json();
         const items = Array.isArray(data) ? data : data.items || [];
-        setResources((prev) => {
+        const append = (prev) => {
           const seen = new Set(prev.map((r) => r.id));
           return [...prev, ...items.filter((r) => r && r.id && !seen.has(r.id))];
-        });
+        };
+        if (huntActive()) setHuntResults((prev) => append(prev || []));
+        else setResources((prev) => append(prev));
         setResourcesCursor(Array.isArray(data) ? null : data.nextCursor || null);
         setResourcesHasMore(!Array.isArray(data) && !!data.nextCursor);
       }
@@ -574,8 +581,15 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
   // pills/tags near-instant. The first run is skipped because the mount
   // effect owns the initial load.
   const huntMountedRef = useRef(false);
+  const huntSeqRef = useRef(0);
   useEffect(() => {
     if (!huntMountedRef.current) { huntMountedRef.current = true; return; }
+    if (!huntActive()) {
+      // Hunt cleared — browse data was never clobbered, just drop the stale
+      // results so the community feed reads the windowed stream again.
+      setHuntResults(null);
+      return;
+    }
     const t = setTimeout(() => fetchResources(), search ? 350 : 60);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1908,9 +1922,11 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
   }, [resources]);
 
   const tabResources = useMemo(() => {
-    if (activeTab === "community") return resources.filter((r) => r.status !== "rejected");
-    return [];
-  }, [activeTab, resources]);
+    if (activeTab !== "community") return [];
+    // Hunt results are server-driven and complete; browse resources are the
+    // windowed stream. My Space never reads either — it uses resources direct.
+    return (huntResults !== null ? huntResults : resources).filter((r) => r.status !== "rejected");
+  }, [activeTab, resources, huntResults]);
 
   const userUniId = userProfile?.universityId || userProfile?.university?.id;
 
