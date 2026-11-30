@@ -265,7 +265,13 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
         // inside the folder, so the folder-level number resolves into the
         // actual files that need practice.
         for (const m of f.materials || []) {
-          if (m.id && m.due > 0) dueRes[m.id] = (dueRes[m.id] || 0) + m.due;
+          if (m.due > 0) {
+            // Badge matching keys by the source document (what the user sees
+            // as a file card) AND the practiced resource itself — decks and
+            // variants both covered either way.
+            if (m.id) dueRes[m.id] = (dueRes[m.id] || 0) + m.due;
+            if (m.srcId) dueRes[m.srcId] = (dueRes[m.srcId] || 0) + m.due;
+          }
         }
       }
       setDueByFolder(due);
@@ -2039,7 +2045,6 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       onClearUploadError={() => setUploadError("")}
       onCreateFolder={handleWizardCreateFolder}
       masteryByFolder={masteryByFolder}
-        dueByResource={dueByResource}
       resources={resources}
     />
   );
@@ -2386,6 +2391,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
         onMoveToSection={handleMoveToSection}
         onRenameSection={handleRenameSection}
         onDeleteSection={handleDeleteSection}
+        dueByResource={dueByResource}
         canDeleteFile={canDeleteFile}
         onStartStudying={(topicCtx) => {
           const detail = {

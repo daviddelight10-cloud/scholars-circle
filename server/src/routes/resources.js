@@ -2047,7 +2047,7 @@ router.get("/fsrs/folders", requireAuth, async (req, res) => {
         state: true, stability: true, difficulty: true, dueAt: true, lastReviewAt: true, reps: true, lapses: true, resourceId: true,
         resource: {
           select: {
-            id: true, title: true, folderId: true, uploadedBy: true,
+            id: true, title: true, folderId: true, uploadedBy: true, sourceResourceId: true,
             folder: { select: { id: true, name: true, courseCode: true, deletedAt: true } },
             bookmarks: { where: { userId }, take: 1, select: { folderId: true, folder: { select: { id: true, name: true, courseCode: true, deletedAt: true } } } },
           },
@@ -2074,9 +2074,14 @@ router.get("/fsrs/folders", requireAuth, async (req, res) => {
         b._r += Math.pow(1 + elapsed / (9 * it.stability), -1);
         b._rn++;
       }
+      // Materials carry both ids: `id` is the practiced resource (deck or
+      // variant — needed to launch review sessions, since review items key
+      // off it), `srcId` is the source document the user sees as a file card
+      // in the folder — where due badges must land.
       const rid = it.resource?.id || it.resourceId;
+      const srcId = it.resource?.sourceResourceId || null;
       if (rid) {
-        const m = b._mats.get(rid) || { id: rid, title: it.resource?.title || "Untitled", due: 0, total: 0 };
+        const m = b._mats.get(rid) || { id: rid, srcId, title: it.resource?.title || "Untitled", due: 0, total: 0 };
         m.total++;
         if (isDue) m.due++;
         b._mats.set(rid, m);

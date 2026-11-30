@@ -5,6 +5,14 @@ import { inferTags, normalizeTag, SUGGESTED_TAGS } from "../../lib/uploadTags.js
 import { useOverlayBackClose } from "../../hooks/useOverlayBackClose.js";
 import { PRESET_SUBJECTS } from "./constants";
 
+function fileTintClass(name) {
+  const n = (name || "").toLowerCase();
+  if (/\.(png|jpe?g|webp|gif|heic)$/.test(n)) return "ups-tile-img";
+  if (/\.pptx?$/.test(n)) return "ups-tile-slides";
+  if (/\.docx?$/.test(n)) return "ups-tile-doc";
+  return "ups-tile-pdf";
+}
+
 const FILE_INPUT_ID = "upload-sheet-file";
 const IMG_INPUT_ID = "upload-sheet-image";
 const MEMORY_KEY = "sc_upload_last";
@@ -39,6 +47,7 @@ export default function UploadSheet({
   const [tagInput, setTagInput] = useState("");
   const [tagInputOpen, setTagInputOpen] = useState(false);
   const [subject, setSubject] = useState("");
+  const [subjectNeeded, setSubjectNeeded] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [destFolderId, setDestFolderId] = useState("");
   const [isPublic, setIsPublic] = useState(true);
@@ -174,6 +183,14 @@ export default function UploadSheet({
     if (!title.trim()) { setSaveError("Give your document a title"); titleInputRef.current?.focus(); return; }
     if (!destFolderId) { setSpacePickerOpen(true); setSaveError("Pick a space to save into"); return; }
     if (!isNote && !up.file) { setSaveError("No file selected"); return; }
+    if (!subject.trim()) {
+      // Server rejects subject-less uploads (400) — catch it here, open the
+      // details section and point at the field instead of failing mysteriously.
+      setDetailsOpen(true);
+      setSubjectNeeded(true);
+      setSaveError("Pick or type a subject — it's required");
+      return;
+    }
 
     // Remember folder + visibility for the next upload
     try { localStorage.setItem(MEMORY_KEY, JSON.stringify({ folderId: destFolderId, isPublic })); } catch {}
@@ -294,8 +311,8 @@ export default function UploadSheet({
           {/* Staged file chip + the magic line */}
           {!isNote && up.file && (
             <>
-              <div className="flex items-center gap-3 rounded-xl border border-hub-border bg-hub-bg px-3 py-2.5">
-                <span className="text-xl">{up.converting ? "⏳" : "📄"}</span>
+              <div className={"flex items-center gap-3 rounded-xl border px-3 py-2.5 ups-staged ups-card-" + fileTintClass(up.file.name).slice(9)}>
+                <span className={"ups-tile " + fileTintClass(up.file.name)}>{up.converting ? "⏳" : "📄"}</span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold text-hub-text">{up.file.name}</div>
                   <div className="text-[10px] text-hub-text-dim">
@@ -349,7 +366,7 @@ export default function UploadSheet({
                 onClick={() => setSpacePickerOpen(true)}
                 className="mt-2 flex w-full cursor-pointer items-center gap-3 rounded-xl border border-hub-border bg-hub-bg px-3 py-2.5 text-left transition-colors active:border-gold-border"
               >
-                <span className="text-lg">📁</span>
+                <span className="ups-space-chip">📁</span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold text-hub-text">
                     {selectedFolder ? `${selectedFolder.name}${selectedFolder.courseCode ? ` — ${selectedFolder.courseCode}` : ""}` : "Choose a space…"}
@@ -406,14 +423,14 @@ export default function UploadSheet({
                 <button
                   type="button"
                   onClick={() => setIsPublic(false)}
-                  className={`cursor-pointer rounded-lg border-none py-2 text-[12px] font-semibold transition-all ${!isPublic ? "bg-hub-surface text-hub-text" : "bg-transparent text-hub-text-dim"}`}
+                  className={`cursor-pointer rounded-lg border-none py-2 text-[12px] font-semibold transition-all ${!isPublic ? "ups-vis-priv" : "bg-transparent text-hub-text-dim"}`}
                 >
                   🔒 Only me
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsPublic(true)}
-                  className={`cursor-pointer rounded-lg border-none py-2 text-[12px] font-semibold transition-all ${isPublic ? "bg-hub-surface text-hub-text" : "bg-transparent text-hub-text-dim"}`}
+                  className={`cursor-pointer rounded-lg border-none py-2 text-[12px] font-semibold transition-all ${isPublic ? "ups-vis-pub" : "bg-transparent text-hub-text-dim"}`}
                 >
                   🌍 Community
                 </button>
@@ -425,23 +442,24 @@ export default function UploadSheet({
                 onClick={() => setDetailsOpen((v) => !v)}
                 className="mt-2 flex w-full cursor-pointer items-center justify-between border-none bg-transparent px-1 py-1.5 text-[11px] font-semibold text-hub-text-dim"
               >
-                <span>Details{subject ? ` — ${subject}` : ""} (optional)</span>
+                <span>{subject ? `Details — ${subject}` : "Details — subject required"}</span>
                 <span style={{ transform: detailsOpen ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>›</span>
               </button>
               {detailsOpen && (
                 <div className="rounded-xl border border-hub-border bg-hub-bg p-3">
-                  <label className="mb-1 block text-[10px] font-semibold text-hub-text-muted">Subject — guessed, correct if wrong</label>
-                  <select
+                  <label className={"mb-1 block text-[10px] font-semibold " + (subjectNeeded && !subject.trim() ? "text-amber-400" : "text-hub-text-muted")}>Subject — required{PRESET_SUBJECTS.includes(subject) ? "" : subject ? " · custom" : ""}</label>
+                  <input
                     value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    className="w-full rounded-lg border border-hub-border bg-hub-bg p-2.5 text-sm text-hub-text outline-none transition-colors focus:border-gold"
-                  >
-                    <option value="">None</option>
-                    {subject && !PRESET_SUBJECTS.includes(subject) && <option value={subject}>{subject}</option>}
-                    {PRESET_SUBJECTS.map((s) => (
-                      <option key={s} value={s}>{s}</option>
+                    onChange={(e) => { setSubject(e.target.value); setSubjectNeeded(false); setSaveError(""); }}
+                    placeholder="e.g. Biochemistry, BIO211, Anatomy…"
+                    list="ups-subject-presets"
+                    className={"w-full rounded-lg border p-2.5 text-sm text-hub-text outline-none transition-colors bg-hub-bg " + (subjectNeeded && !subject.trim() ? "border-amber-400/70 focus:border-amber-400" : "border-hub-border focus:border-gold")}
+                  />
+                  <datalist id="ups-subject-presets">
+                    {PRESET_SUBJECTS.map((sc) => (
+                      <option key={sc} value={sc} />
                     ))}
-                  </select>
+                  </datalist>
                 </div>
               )}
 
@@ -478,7 +496,7 @@ export default function UploadSheet({
               className={`w-full rounded-xl py-3.5 text-sm font-bold transition-all active:scale-[0.98] ${
                 uploading || !canSave()
                   ? "cursor-not-allowed border border-hub-border bg-hub-surface text-hub-text-dim opacity-60"
-                  : "bg-gradient-to-br from-[#b8860b] to-gold text-[var(--app-bg)]"
+                  : "bg-gradient-to-br from-[#b8860b] to-gold text-[var(--app-bg)] ups-savebtn"
               }`}
             >
               {uploading ? "Saving…" : `Save to ${selectedFolder ? selectedFolder.name : "space"} ✓`}
@@ -505,7 +523,7 @@ export default function UploadSheet({
                         sel ? "border-gold-border bg-gold-dim" : "border-hub-border bg-hub-bg"
                       }`}
                     >
-                      <span className="text-lg">📁</span>
+                      <span className="ups-space-chip">📁</span>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-semibold text-hub-text">
                           {f.name}{f.courseCode ? ` — ${f.courseCode}` : ""}
