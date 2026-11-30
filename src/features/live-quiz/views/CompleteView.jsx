@@ -3,6 +3,7 @@ import { toPng } from "html-to-image";
 import { IconBolt, IconBrain, IconClover, IconShare, IconTrophy, IconZap } from "../icons.jsx";
 import { getLiveHistory } from "../liveQuizApi.js";
 import { isPremium, openPremium } from "../../../lib/premium.js";
+import { questEvent } from "../../streak-survival/survivalStore.js";
 import AvatarMark from "../../../components/AvatarMark.jsx";
 
 // Free users see explanations on the first questions — the rest lock behind
@@ -54,6 +55,26 @@ export default function CompleteView({ room, myId, onBackToLobby, onExit }) {
   useEffect(() => {
     getLiveHistory().then(setHistory).catch(() => setHistory([]));
   }, []);
+
+  // Arena quests: finishing a live quiz — and playing/winning a duel — count
+  // once per results screen.
+  const questFired = useRef(false);
+  useEffect(() => {
+    if (!c || questFired.current) return;
+    const mine = (c.leaderboard || []).some((u) => u.userId === myId);
+    if (!mine) return;
+    questFired.current = true;
+    questEvent("arenaLive", 1);
+    if (c.duel) {
+      questEvent("arenaDuel", 1);
+      const host = (c.leaderboard || []).find((u) => u.userId === c.duel.hostId);
+      const opp = (c.leaderboard || []).find((u) => u.userId === c.duel.opponentId);
+      const hostPts = host?.points || 0;
+      const oppPts = opp?.points || 0;
+      const winnerId = hostPts === oppPts ? null : hostPts > oppPts ? c.duel.hostId : c.duel.opponentId;
+      if (winnerId === myId) questEvent("arenaWin", 1);
+    }
+  }, [c, myId]);
 
   if (!c) return null;
   const myXp = c.xpEarned?.[myId] || 0;

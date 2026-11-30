@@ -39,6 +39,12 @@ export const BADGE_DEFS = [
   { key: "battle_first_win", name: "Clan Victor", description: "Win your first group battle", icon: "⚔️", category: "social" },
   { key: "battle_veteran_10", name: "Battle Veteran", description: "Play 10 group battles", icon: "🎖️", category: "social" },
   { key: "group_week_top3", name: "Podium Clan", description: "Your group finished top 3 on the weekly board", icon: "🏅", category: "social" },
+  // Arena badges — daily challenges and live duels
+  { key: "arena_first_daily", name: "Challenger", description: "Finish your first daily challenge", icon: "⚡", category: "arena" },
+  { key: "arena_podium", name: "Podium Finish", description: "Place top 3 in a daily challenge", icon: "🏅", category: "arena" },
+  { key: "arena_streak_7", name: "Arena Regular", description: "Finish a daily challenge 7 days in a row", icon: "🔥", category: "arena" },
+  { key: "crowd_pleaser", name: "Crowd Pleaser", description: "Your daily challenge was finished by 10 people", icon: "🎉", category: "arena" },
+  { key: "duel_flawless", name: "Untouchable", description: "Win a duel without a single miss", icon: "🛡️", category: "duel" },
 ];
 
 // Ensure all badges exist in DB

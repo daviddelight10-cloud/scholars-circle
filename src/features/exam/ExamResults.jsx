@@ -4,6 +4,7 @@ import { gradeObjectiveAnswer, isWrittenType, countByType, QUESTION_TYPES } from
 import { getExamAttempts, addMissedToDeck } from "./examApi";
 import { canUse } from "../../lib/freeTier.js";
 import { openPremium } from "../../lib/premium.js";
+import { questEvent } from "../streak-survival/survivalStore.js";
 import ChallengeFinish from "./ChallengeFinish";
 
 // Result insights are a paid feature: free users keep their score, marks and
@@ -45,6 +46,12 @@ export default function ExamResults({ result, exam, sourceTitle, examResourceId,
       .catch(() => { if (!cancelled) setAttemptsError(true); });
     return () => { cancelled = true; };
   }, [examResourceId]);
+
+  // Arena quest: finishing a daily challenge counts once per results mount.
+  useEffect(() => {
+    if (exam?.config?.daily) questEvent("arenaDaily", 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const { items, answers, objective, aiGrading, gradingFailed, score, total, timeMs } = result;
   const pct = total > 0 ? Math.round((score / total) * 100) : 0;
   const passMark = exam?.config?.passMarkPct ?? 50;

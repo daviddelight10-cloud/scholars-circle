@@ -68,6 +68,13 @@ export async function finalizeDuel(room) {
           await awardBadge(p.id, "first_duel_win").catch(() => {});
           const wins = await prisma.arenaDuel.count({ where: { winnerId: p.id, status: "completed" } });
           if (wins >= 5) await awardBadge(p.id, "duel_5_wins").catch(() => {});
+          // Flawless: every answer correct — the leaderboard score is the
+          // correct-count, results carry the round length.
+          const mine = (room.results?.leaderboard || []).find((e) => e.userId === p.id);
+          const totalQ = room.results?.totalQuestions || 0;
+          if (mine && totalQ > 0 && mine.score >= totalQ) {
+            await awardBadge(p.id, "duel_flawless").catch(() => {});
+          }
         }
         const rival = nameOf(p.id === duel.hostId ? duel.opponentId : duel.hostId);
         await sendPushToUser(p.id, {

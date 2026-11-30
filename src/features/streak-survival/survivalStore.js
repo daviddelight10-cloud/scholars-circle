@@ -305,13 +305,23 @@ const QUEST_POOL = [
   { id: 'xp100',   ico: '✨', name: 'Earn 100 XP today',          key: 'xpToday',      target: 100, reward: 10 },
 ];
 
+// Arena quests rotate through a dedicated slot — one of the day's three is
+// always competitive, so the Arena card always has a reward hook.
+const ARENA_QUEST_POOL = [
+  { id: 'adaily', ico: '⚡', name: 'Finish a daily challenge',   key: 'arenaDaily',    target: 1,  reward: 12 },
+  { id: 'aduel',  ico: '⚔️', name: 'Play a duel',               key: 'arenaDuel',     target: 1,  reward: 12 },
+  { id: 'awin',   ico: '👑', name: 'Win a duel',                key: 'arenaWin',      target: 1,  reward: 20 },
+  { id: 'alive',  ico: '📡', name: 'Finish a live quiz',         key: 'arenaLive',     target: 1,  reward: 10 },
+];
+
 export function activeQuests(date = new Date()) {
   const dayOfYear = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 864e5);
   const picked = [];
-  for (let i = 0; picked.length < 3 && i < QUEST_POOL.length * 2; i++) {
+  for (let i = 0; picked.length < 2 && i < QUEST_POOL.length * 2; i++) {
     const q = QUEST_POOL[(dayOfYear * 7 + i * 3) % QUEST_POOL.length];
     if (!picked.some((p) => p.key === q.key)) picked.push(q);
   }
+  picked.push(ARENA_QUEST_POOL[dayOfYear % ARENA_QUEST_POOL.length]);
   return picked;
 }
 

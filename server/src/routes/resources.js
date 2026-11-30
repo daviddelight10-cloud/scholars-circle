@@ -1084,6 +1084,75 @@ router.post("/quiz-attempts", requireAuth, xpAttemptLimiter, async (req, res) =>
           { category: "examAlerts" }
         ).catch(() => {});
       }
+
+      // ── Daily-challenge arena layer: badges, the crown-overtake nudge,
+      // crowd-pleaser. All fire-and-forget — never blocks the result.
+      (async () => {
+        try {
+          const examRes = await prisma.resource.findUnique({
+            where: { id: challenge.examResourceId },
+            select: { mcqData: true },
+          });
+          if (!isDailyPayload(examRes?.mcqData)) return;
+
+          const { awardBadge } = await import("../lib/badges.js");
+          const { sendPushToUser } = await import("../lib/pushSender.js");
+          const uid = req.user.sub;
+
+          // Finishing a daily at all — the first step of the arena habit.
+          await awardBadge(uid, "arena_first_daily").catch(() => {});
+
+          // Podium — top 3 with at least 3 finishers on the board.
+          if (challengeRank && challengeRank <= 3 && challengeTakers >= 3) {
+            await awardBadge(uid, "arena_podium").catch(() => {});
+          }
+
+          // Arena regular — daily finishes on 7 distinct UTC days in the last week.
+          const since = new Date(Date.now() - 7 * 24 * 3600000);
+          const weekAttempts = await prisma.quizAttempt.findMany({
+            where: { userId: uid, challengeId: { not: null }, createdAt: { gte: since } },
+            select: { createdAt: true, challenge: { select: { examResource: { select: { mcqData: true } } } } },
+          });
+          const dailyDays = new Set(
+            weekAttempts
+              .filter((a) => isDailyPayload(a.challenge?.examResource?.mcqData))
+              .map((a) => a.createdAt.toISOString().slice(0, 10))
+          );
+          if (dailyDays.size >= 7) await awardBadge(uid, "arena_streak_7").catch(() => {});
+
+          // Crowd pleaser — the creator's daily hit 10 finishers.
+          if (challengeTakers >= 10) {
+            await awardBadge(challenge.creatorId, "crowd_pleaser").catch(() => {});
+          }
+
+          // Crown-overtake nudge: first-attempt scoring means one attempt per
+          // user, so the previous leader can only lose the crown once — the
+          // nudge dedupes itself. Only fires when the new finish is the board's
+          // new #1 and someone else held it before.
+          if (challengeRank === 1 && challengeTakers >= 2 && ranked[0]?.userId === uid) {
+            const dethroned = ranked.find((a) => a.userId !== uid);
+            if (dethroned) {
+              const me = await prisma.user.findUnique({ where: { id: uid }, select: { fullName: true, username: true } });
+              const myPct = total > 0 ? Math.round((score / total) * 100) : 0;
+              const theirPct = dethroned.total > 0 ? Math.round((dethroned.score / dethroned.total) * 100) : 0;
+              const msLeft = challenge.deadline ? new Date(challenge.deadline) - Date.now() : 0;
+              const hoursLeft = Math.max(1, Math.round(msLeft / 3600000));
+              sendPushToUser(
+                dethroned.userId,
+                {
+                  title: `${me?.fullName || me?.username || "Someone"} just beat your ${theirPct}%`,
+                  body: `They scored ${myPct}% in the daily — ${hoursLeft}h left, but your attempt is spent. Share it wider and take the board back.`,
+                  tag: `overtaken-${challenge.id}`,
+                  data: { url: `/exam/${challenge.token}`, examChallenge: challenge.token },
+                },
+                { category: "social" }
+              ).catch(() => {});
+            }
+          }
+        } catch (e) {
+          console.warn("[arena] daily badges/nudges failed:", e?.message);
+        }
+      })();
     }
 
     const user = await prisma.user.findUnique({

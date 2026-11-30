@@ -429,7 +429,18 @@ export default function Dashboard({
 
   const handleClaimQuest = useCallback((id) => {
     const reward = claimQuest(id);
-    if (reward > 0) { refreshSave(); showToast(`+${reward} gems — quest complete`); }
+    if (reward > 0) {
+      // The all-quests bonus used to only surface inside Streak Survival —
+      // home claims silently lost it. Same 20💎 as the quest chest there.
+      const bonus = loadSave().questBonus;
+      if (bonus) {
+        mutate((s) => { s.gems += 20; s.lifetimeGems += 20; s.questBonus = "claimed"; });
+        showToast(`+${reward + 20} gems — all quests complete!`);
+      } else {
+        showToast(`+${reward} gems — quest complete`);
+      }
+      refreshSave();
+    }
   }, [refreshSave, showToast]);
 
   const handleSetGoal = useCallback(async (n) => {
