@@ -7,7 +7,7 @@ import McIcon from "./McIcon.jsx";
  * `owner` comes from a community folder's owner object; `folders` is the
  * owner's folder list (grouped client-side from the community list).
  */
-export default function ProfileSheet({ open, onClose, owner, folders = [], onOpenFolder }) {
+export default function ProfileSheet({ open, onClose, owner, folders = [], documents = [], onOpenFolder }) {
   const isLecturer = owner?.role === "LECTURER" || owner?.role === "TEACHER";
   const isVerified = isLecturer && owner?.lecturerProfile?.isVerified !== false;
 
@@ -38,10 +38,13 @@ export default function ProfileSheet({ open, onClose, owner, folders = [], onOpe
 
   const stats = useMemo(() => {
     const list = folders || [];
-    const materials = list.reduce((sum, f) => sum + (f._count?.resources || 0), 0);
-    const saves = list.reduce((sum, f) => sum + (f._count?.folderBookmarks || 0), 0);
+    const materials = list.reduce((sum, f) => sum + (f._count?.resources || 0), 0) + (documents || []).length;
+    // Saves across decks AND documents — the honest impact number: how many
+    // times a student kept something this person shared.
+    const saves = list.reduce((sum, f) => sum + (f._count?.folderBookmarks || 0), 0)
+      + (documents || []).reduce((sum, r) => sum + (r._count?.bookmarks || 0), 0);
     return { folders: list.length, materials, saves };
-  }, [folders]);
+  }, [folders, documents]);
 
   if (!owner) return null;
 

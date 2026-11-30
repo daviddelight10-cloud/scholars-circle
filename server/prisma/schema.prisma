@@ -1700,6 +1700,17 @@ model ResourceBookmark {
   @@index([folderId])
 }
 
+// Idempotency ledger for contributor XP — one award per (resource, saver)
+// pair ever, so un-save/re-save cycles can't farm the uploader's league XP.
+model SaveXpAward {
+  id         String   @id @default(cuid())
+  resourceId String
+  saverId    String
+  createdAt  DateTime @default(now())
+
+  @@unique([resourceId, saverId])
+}
+
 model QuizAttempt {
   id          String   @id @default(cuid())
   resourceId  String

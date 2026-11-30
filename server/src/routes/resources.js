@@ -604,7 +604,7 @@ router.post("/:id/bookmark", requireAuth, async (req, res) => {
     const source = await prisma.resource.findUnique({
       where: { id },
       select: {
-        title: true, description: true, contentType: true, subject: true,
+        title: true, description: true, contentType: true, subject: true, uploadedBy: true,
         derivedResources: { select: { id: true, contentType: true, uploadedBy: true } },
       },
     });
@@ -623,6 +623,43 @@ router.post("/:id/bookmark", requireAuth, async (req, res) => {
         })
       )
     );
+
+    // Contributor reward — the core community loop. The uploader earns XP
+    // and a push when someone else saves their work, so contributing pays
+    // for quality rather than volume. The SaveXpAward ledger allows exactly
+    // one award per (resource, saver) pair ever: un-save/re-save cycles
+    // can't farm it. Fire-and-forget — a failure never blocks the save.
+    if (source?.uploadedBy && source.uploadedBy !== req.user.sub) {
+      (async () => {
+        try {
+          await prisma.saveXpAward.create({ data: { resourceId: id, saverId: req.user.sub } });
+        } catch {
+          return; // unique violation — this pair already earned its award
+        }
+        try {
+          await addLeagueXP(source.uploadedBy, 5, { source: "contribution", dedupeKey: `savexp:${id}:${req.user.sub}` });
+        } catch (e) {
+          console.warn("[contributor-xp] award failed:", e?.message);
+        }
+        try {
+          const { sendPushToUser, isPushConfigured } = await import("../lib/pushSender.js");
+          if (!isPushConfigured()) return;
+          const saver = await prisma.user.findUnique({
+            where: { id: req.user.sub },
+            select: { username: true, userProfile: { select: { fullName: true } } },
+          });
+          const saverName = saver?.userProfile?.fullName || saver?.username || "A student";
+          await sendPushToUser(source.uploadedBy, {
+            title: "📚 Your material is helping coursemates",
+            body: `${saverName} saved "${(source.title || "your document").slice(0, 80)}"`,
+            tag: `save-${id}-${req.user.sub}`,
+            data: { type: "resource-saved", resourceId: id },
+          });
+        } catch (pushErr) {
+          console.error("[push] contributor save notification failed:", pushErr?.message);
+        }
+      })();
+    }
 
     // Auto-match the bookmarked doc to the caller's topic skeleton (if one
     // exists for its course). Fire-and-forget — failure just leaves the doc

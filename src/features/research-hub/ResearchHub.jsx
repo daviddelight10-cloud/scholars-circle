@@ -2040,6 +2040,13 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     return communityFolders.filter((f) => f.owner?.id === profileOwner.id);
   }, [communityFolders, profileOwner]);
 
+  // The owner's community documents — their saves fold into the profile
+  // impact stats, so contributing documents counts the same as decks.
+  const profileDocs = useMemo(() => {
+    if (!profileOwner) return [];
+    return resources.filter((r) => r.uploader?.id === profileOwner.id);
+  }, [resources, profileOwner]);
+
   const uploadWizard = (
     <UploadSheet
       show={showUploadWizard}
@@ -2879,6 +2886,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
         onClose={() => setProfileOwner(null)}
         owner={profileOwner}
         folders={profileFolders}
+        documents={profileDocs}
         onOpenFolder={openFolder}
       />
       <RecycleBinSheet
