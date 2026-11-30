@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { DISCIPLINE_CATEGORIES, MEDICAL_PROGRAMS } from "../lib/medicalPrograms.js";
+import { disciplineIcon, hexA } from "../lib/disciplineIcons.js";
 
 /**
  * Searchable discipline picker — dropdown grouped by category.
@@ -94,7 +95,7 @@ export default function DisciplineSelect({ value, onChange, autoFocus }) {
           transition: "border-color 0.2s",
         }}
       >
-        {selected && <span style={{ fontSize: 18, flexShrink: 0 }}>{selected.icon}</span>}
+        {selected && (() => { const I = disciplineIcon(selected.id); return <span style={{ display: "flex", flexShrink: 0, color: selected.color || "#FFD700" }}><I size={18} /></span>; })()}
         <input
           ref={inputRef}
           type="text"
@@ -199,7 +200,6 @@ export default function DisciplineSelect({ value, onChange, autoFocus }) {
                     >
                       <span
                         style={{
-                          fontSize: 18,
                           flexShrink: 0,
                           width: 32,
                           height: 32,
@@ -207,10 +207,11 @@ export default function DisciplineSelect({ value, onChange, autoFocus }) {
                           alignItems: "center",
                           justifyContent: "center",
                           borderRadius: 8,
-                          background: "rgba(255,215,0,0.06)",
+                          background: hexA(p.color, 0.12),
+                          color: p.color || "#FFD700",
                         }}
                       >
-                        {p.icon}
+                        {(() => { const I = disciplineIcon(p.id); return <I size={16} />; })()}
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div

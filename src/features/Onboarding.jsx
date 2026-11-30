@@ -2,11 +2,12 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import {
   Check, Target, LifeBuoy, Trophy, HeartPulse, Flame, Rocket,
   Frown, Annoyed, Meh, Smile, Zap, Sparkles, Users, Stethoscope,
-  Microscope, FlaskConical, GraduationCap,
+  Microscope, FlaskConical, GraduationCap, Layers,
 } from "lucide-react";
 import { saveMyProfile } from "../lib/profileApi.js";
 import { getUniversities, FALLBACK_INSTITUTIONS, isLocalInstitutionId } from "../lib/universities.js";
 import UniversitySelect from "../components/UniversitySelect.jsx";
+import { disciplineIcon } from "../lib/disciplineIcons.js";
 import DisciplineSelect from "../components/DisciplineSelect.jsx";
 import { MEDICAL_PROGRAMS } from "../lib/medicalPrograms.js";
 import { haptics } from "../lib/haptics.js";
@@ -69,9 +70,9 @@ const MOODS = [
 ];
 
 const TASK_TYPES = [
-  { type: "Flashcards", icon: "🃏" },
-  { type: "Case quiz", icon: "🩺" },
-  { type: "Rapid review", icon: "⚡" },
+  { type: "Flashcards", Icon: Layers },
+  { type: "Case quiz", Icon: Stethoscope },
+  { type: "Rapid review", Icon: Zap },
 ];
 
 function defaultCourses(program, level) {
@@ -412,7 +413,7 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
         <DisciplineSelect value={programId} onChange={pickProgram} autoFocus />
         {program && (
           <p className="ob-muted" style={{ marginTop: 12, fontSize: 12 }}>
-            {program.icon} {program.label} · {program.subjects.length} core courses
+            {program.label} · {program.subjects.length} core courses
           </p>
         )}
       </>
@@ -570,7 +571,7 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
           </div>
           {tasks.map((t, i) => (
             <button key={i} type="button" className="ob-task" onClick={() => finish(taskDestination(t))}>
-              <span className="ob-task-ic">{t.icon}</span>
+              <span className="ob-task-ic"><t.Icon size={16} color="#FFD700" /></span>
               <span className="ob-task-body">
                 <span className="ob-task-course">{t.course}</span>
                 <span className="ob-task-type"> · {t.type}</span>
