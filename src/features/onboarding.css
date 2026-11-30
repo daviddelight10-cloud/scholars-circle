@@ -362,3 +362,24 @@
 .ob-quiz-winscore { font-size: 56px; font-weight: 900; color: #FFD700; line-height: 1; margin-bottom: 10px; }
 .ob-quiz-win .ob-note { margin: 18px 0; text-align: left; }
 @keyframes obFadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Preview rows in the plan card — visually identical to tasks but not
+   interactive: they unlock only after the first upload. */
+.ob-task-preview { cursor: default; }
+
+/* Small skip affordance inside the wizard footer (step 1 onward) — the
+   welcome screen no longer offers the exit before the pitch. */
+.ob-skip-foot {
+  margin-left: auto; font-size: 11px; color: var(--app-dim);
+  background: none; border: none; font-family: inherit; padding: 6px 4px;
+}
+.ob-skip-foot:active { color: var(--c-d3d1c7); }
+
+/* Proof line on the welcome screen */
+.ob-proof { font-size: 12px; margin-top: 10px; line-height: 1.5; }
+
+/* Living orb on the welcome screen — transparent tile replaces the gold ring */
+.ob-logo-orb-live {
+  background: none !important; border: none !important; box-shadow: none !important;
+  width: auto !important; height: auto !important;
+}

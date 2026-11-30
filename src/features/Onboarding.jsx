@@ -7,7 +7,10 @@ import {
 import { saveMyProfile } from "../lib/profileApi.js";
 import { getUniversities, FALLBACK_INSTITUTIONS, isLocalInstitutionId } from "../lib/universities.js";
 import UniversitySelect from "../components/UniversitySelect.jsx";
-import { disciplineIcon } from "../lib/disciplineIcons.js";
+import AiOrb from "../components/AiOrb.jsx";
+import { subscribeToPush } from "../lib/pushClient.js";
+import { getValidToken } from "../lib/authToken.js";
+import { API_BASE } from "../lib/constants.js";
 import DisciplineSelect from "../components/DisciplineSelect.jsx";
 import { MEDICAL_PROGRAMS } from "../lib/medicalPrograms.js";
 import { haptics } from "../lib/haptics.js";
@@ -118,23 +121,12 @@ function launchConfetti() {
   requestAnimationFrame(frame);
 }
 
-function norm(s) {
-  return String(s || "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, " ").trim();
-}
-
 // Map a program level label ("100 Level", "400 (Clinical)", "Resident Year 1")
 // to the ACADEMIC_LEVELS id the profile model uses.
 function normalizeLevelId(yearLevel) {
   const m = String(yearLevel || "").match(/^(\d+)/);
   return m ? m[1] : "postgrad";
 }
-
-const SUBJECT_ALIASES = {
-  "obstetrics and gynaecology": "obgyn",
-  "internal medicine": "medicine",
-  "community medicine": "medicine",
-  "medical surgical nursing": "nursing",
-};
 
 // ---------- presentational components ----------
 function ProgressBar({ filled }) {
@@ -184,13 +176,14 @@ function RowList({ items, selVal, onPick, getVal }) {
   );
 }
 
-function WizardFooter({ label, enabled, onBack, onNext }) {
+function WizardFooter({ label, enabled, onBack, onNext, onSkip }) {
   return (
     <div className="ob-foot-inner">
       {onBack && <button type="button" className="ob-btnS" onClick={onBack}>Back</button>}
       <button type="button" className={`ob-btnP${onBack ? " grow" : ""}`} disabled={!enabled} onClick={onNext}>
         {label}
       </button>
+      {onSkip && <button type="button" className="ob-skip ob-skip-foot" onClick={onSkip}>Skip setup</button>}
     </div>
   );
 }
@@ -240,6 +233,22 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
       .catch(() => {});
   }, []);
 
+  // Funnel beacon — one event per step mount. Best-effort: failures must
+  // never touch the UX, so everything here is swallowed.
+  useEffect(() => {
+    (async () => {
+      try {
+        const token = await getValidToken();
+        if (!token) return;
+        fetch(API_BASE + "/analytics/event", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+          body: JSON.stringify({ type: "onboarding_step", step }),
+        }).catch(() => {});
+      } catch { /* telemetry is best-effort */ }
+    })();
+  }, [step]);
+
   // Fire the real reward (+50 XP, day-1 streak) once when the reveal mounts
   useEffect(() => {
     if (step === 9 && !rewardRef.current) {
@@ -285,18 +294,6 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
   function pickMinutes(m) { haptics.selection(); setDailyMinutes(m); autoNext(); }
   function pickMood(v) { haptics.selection(); setConfidence(v); autoNext(); }
 
-  function matchSubjectId(course) {
-    const target = norm(course);
-    if (SUBJECT_ALIASES[target]) return SUBJECT_ALIASES[target];
-    const exact = subjects.find((s) => norm(s.label) === target || norm(s.id) === target);
-    if (exact) return exact.id;
-    const fuzzy = subjects.find((s) => {
-      const l = norm(s.label || s.id);
-      return l && (l.includes(target) || target.includes(l));
-    });
-    return fuzzy ? fuzzy.id : null;
-  }
-
   const tasks = useMemo(() => {
     const picks = selectedSubjects.slice(0, 3);
     const n = picks.length || 1;
@@ -307,13 +304,6 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
       mins: base + (i === 0 ? rem : 0),
     }));
   }, [selectedSubjects, dailyMinutes]);
-
-  function taskDestination(task) {
-    if (task.type === "Flashcards") return { kind: "tab", tab: "flashcards" };
-    if (task.type === "Case quiz") return { kind: "tab", tab: "clinical-cases" };
-    const sid = matchSubjectId(task.course);
-    return sid ? { kind: "practice", subjectId: sid } : { kind: "tab", tab: "practice" };
-  }
 
   function coachNote() {
     const c = confidence || 3;
@@ -381,12 +371,12 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
         <div className="ob-decor" style={{ top: "28%", left: "4%", animationDelay: "0.8s", animationDuration: "6.5s" }}><Microscope size={38} color="#FFD700" /></div>
         <div className="ob-decor" style={{ bottom: "16%", right: "9%", animationDelay: "0.4s", animationDuration: "7s" }}><GraduationCap size={36} color="#FFD700" /></div>
         <div className="ob-welcome-inner">
-          <div className="ob-logo-orb"><Stethoscope size={30} color="#FFD700" /></div>
+          <div className="ob-logo-orb ob-logo-orb-live"><AiOrb size={64} state="greeting" alive /></div>
           <p className="ob-eyebrow">SCHOLAR'S CIRCLE</p>
           <h1 className="ob-hero">School, minus<br />the overwhelm.</h1>
           <p className="ob-muted ob-hero-sub">Answer a few quick questions and get a daily plan built around your courses, your exams, and your energy.</p>
           <p className="ob-xp-hook"><Zap size={13} /> ≈ 30 seconds · earn +50 XP for setup</p>
-          <button type="button" className="ob-skip" onClick={onSkip}>Skip setup</button>
+          <p className="ob-muted ob-proof">Past questions, coursemates, streaks — built for how students here actually study.</p>
         </div>
       </div>
     );
@@ -403,7 +393,7 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
         <RowList items={MOTIVES} selVal={motivation} onPick={pickMotive} getVal={(m) => m.id} />
       </>
     );
-    foot = <WizardFooter label="Next" enabled={!!motivation} onBack={() => go(0)} onNext={() => go(2)} />;
+    foot = <WizardFooter label="Next" enabled={!!motivation} onSkip={onSkip} onBack={() => go(0)} onNext={() => go(2)} />;
   } else if (step === 2) {
     screen = (
       <>
@@ -418,7 +408,7 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
         )}
       </>
     );
-    foot = <WizardFooter label="Next" enabled={!!programId} onBack={() => go(1)} onNext={() => go(3)} />;
+    foot = <WizardFooter label="Next" enabled={!!programId} onSkip={onSkip} onBack={() => go(1)} onNext={() => go(3)} />;
   } else if (step === 3) {
     screen = (
       <>
@@ -442,7 +432,7 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
         )}
       </>
     );
-    foot = <WizardFooter label="Next" enabled={!!yearLevel} onBack={() => go(2)} onNext={() => go(4)} />;
+    foot = <WizardFooter label="Next" enabled={!!yearLevel} onSkip={onSkip} onBack={() => go(2)} onNext={() => go(4)} />;
   } else if (step === 4) {
     screen = (
       <>
@@ -462,13 +452,13 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
         <p className="ob-count">{selectedSubjects.length} selected</p>
       </>
     );
-    foot = <WizardFooter label="Next" enabled={selectedSubjects.length > 0} onBack={() => go(3)} onNext={() => go(5)} />;
+    foot = <WizardFooter label="Next" enabled={selectedSubjects.length > 0} onSkip={onSkip} onBack={() => go(3)} onNext={() => go(5)} />;
   } else if (step === 5) {
     screen = (
       <>
         <ProgressBar filled={5} />
         <Affirm>{`Nice load — ${selectedSubjects.length} course${selectedSubjects.length > 1 ? "s" : ""}.`}</Affirm>
-        <Head title="Where do you study?" sub="We'll connect you with coursemates and study circles." />
+        <Head title="Where do you study?" sub="Students at your school share past questions and materials here — skipping means you won't see them." />
         <div className="ob-uni">
           <UniversitySelect
             value={uniName}
@@ -516,7 +506,7 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
         </div>
       </>
     );
-    foot = <WizardFooter label="Next" enabled onBack={() => go(6)} onNext={() => go(8)} />;
+    foot = <WizardFooter label="Next" enabled onSkip={onSkip} onBack={() => go(6)} onNext={() => go(8)} />;
   } else if (step === 8) {
     screen = (
       <>
@@ -526,7 +516,7 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
         <RowList items={MOODS} selVal={confidence} onPick={pickMood} getVal={(m) => m.id} />
       </>
     );
-    foot = <WizardFooter label="Start studying" enabled={!!confidence} onBack={() => go(7)} onNext={() => go(9)} />;
+    foot = <WizardFooter label="Start studying" enabled={!!confidence} onSkip={onSkip} onBack={() => go(7)} onNext={() => go(9)} />;
   } else if (step === 9) {
     const sample = selectedSubjects.slice(0, 3).join(", ");
     const items = [
@@ -552,7 +542,18 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
           <p className="ob-xp-big">+{REDUCED ? 50 : xpShown} XP</p>
           <p className="ob-muted ob-xp-sub">for completing setup — day 1 streak started</p>
         </div>
-        <button type="button" className="ob-btnP ob-enter" onClick={() => { haptics.light(); go(10); }}>See your plan</button>
+        <button type="button" className="ob-btnP ob-enter" onClick={() => {
+          haptics.light();
+          // The dopamine-peak gesture — the right moment for the NATIVE
+          // notification prompt. Fire-and-forget either way.
+          (async () => {
+            try {
+              const token = await getValidToken();
+              if (token) subscribeToPush(token).catch(() => {});
+            } catch { /* push is best-effort during onboarding */ }
+          })();
+          go(10);
+        }}>See your plan</button>
       </div>
     );
   } else if (step === 10) {
@@ -566,18 +567,18 @@ export function OnboardingWizard({ subjects = [], uid, onComplete, onSkip, onSet
         <p className="ob-muted ob-hsub">Tuned to a "{moodLabel}" day · {dailyMinutes} min target</p>
         <div className="ob-plan-card">
           <div className="ob-plan-head">
-            <span className="ob-plan-eyebrow">TODAY'S PLAN</span>
-            <span className="ob-muted ob-plan-hint">tap a task to start</span>
+            <span className="ob-plan-eyebrow">HOW YOUR DAYS WILL LOOK</span>
+            <span className="ob-muted ob-plan-hint">unlocks once your first material is in</span>
           </div>
           {tasks.map((t, i) => (
-            <button key={i} type="button" className="ob-task" onClick={() => finish(taskDestination(t))}>
+            <div key={i} className="ob-task ob-task-preview">
               <span className="ob-task-ic"><t.Icon size={16} color="#FFD700" /></span>
               <span className="ob-task-body">
                 <span className="ob-task-course">{t.course}</span>
                 <span className="ob-task-type"> · {t.type}</span>
               </span>
               <span className="ob-task-mins">{t.mins}m</span>
-            </button>
+            </div>
           ))}
         </div>
         <div className="ob-note">
