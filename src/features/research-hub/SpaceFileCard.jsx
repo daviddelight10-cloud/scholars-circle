@@ -91,6 +91,7 @@ export default function SpaceFileCard({
   isPinned = false,
   onTogglePin,
   onEditTags,
+  onMoveSection,
   selecting = false,
   selected = false,
   onToggleSelect,
@@ -172,6 +173,7 @@ export default function SpaceFileCard({
         extraItems={[
           ...(onTogglePin ? [{ label: isPinned ? "Unpin" : "📌 Pin to top", onClick: () => onTogglePin(file) }] : []),
           ...(onEditTags ? [{ label: "🏷 Tags", onClick: () => onEditTags(file) }] : []),
+          ...(onMoveSection ? [{ label: "▤ Move to section", onClick: () => onMoveSection(file) }] : []),
           ...(onMove ? [{ label: "Move to…", onClick: onMove }] : []),
         ]}
       />)}

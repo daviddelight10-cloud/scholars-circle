@@ -6,6 +6,7 @@ import SpaceFileCard from "./SpaceFileCard.jsx";
 import PracticeSheet from "./PracticeSheet.jsx";
 import { getPins, togglePin, prunePins } from "./filePins.js";
 import TagEditor from "./TagEditor.jsx";
+import SectionPicker from "./SectionPicker.jsx";
 import { useOverlayBackClose } from "../../hooks/useOverlayBackClose.js";
 
 export default function FolderDetailView({
@@ -20,6 +21,7 @@ export default function FolderDetailView({
   onGuidedStudy, onDeleteResource, canDeleteFile, preparingStudy, onRenameResource, onMoveResource,
   onGoLive, goingLive, onSetCourseCode, onJoinLive,
   onBatchMove, onBatchDelete, onSaveTags,
+  onMoveToSection, onRenameSection, onDeleteSection,
 }) {
   const [sheetFile, setSheetFile] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -30,7 +32,41 @@ export default function FolderDetailView({
   const [tagTarget, setTagTarget] = useState(null); // array of files in the tag editor
   const [tagBusy, setTagBusy] = useState(false);
   const [activeTag, setActiveTag] = useState(null); // tag filter chip
+  const [sectionTarget, setSectionTarget] = useState(null); // array of files in the section picker
+  const [secMenuFor, setSecMenuFor] = useState(null); // section name with its ⋯ menu open
+  const [renamingSection, setRenamingSection] = useState(null); // section name being renamed inline
+  const [renameValue, setRenameValue] = useState("");
+  const [collapsedMap, setCollapsedMap] = useState({}); // section name -> explicit user collapse choice
   const menuRef = useRef(null);
+
+  // Collapse choices persist per folder — cheap, nonessential, device-local
+  const COLLAPSE_KEY = "sc_section_collapsed";
+  useEffect(() => {
+    if (!folderDetail?.id) { setCollapsedMap({}); return; }
+    try {
+      setCollapsedMap(JSON.parse(localStorage.getItem(COLLAPSE_KEY) || "{}")[folderDetail.id] || {});
+    } catch { setCollapsedMap({}); }
+  }, [folderDetail?.id]);
+
+  const isSectionCollapsed = (name, totalFiles) => {
+    if (name in collapsedMap) return collapsedMap[name];
+    // Default: large folders collapse named sections so the grid stays
+    // scannable on a phone; Unsorted (the inbox) always starts open.
+    return name !== null && totalFiles > 12;
+  };
+
+  const toggleSectionCollapsed = (name, totalFiles) => {
+    setCollapsedMap((prev) => {
+      const current = name in prev ? prev[name] : (name !== null && totalFiles > 12);
+      const next = { ...prev, [name]: !current };
+      try {
+        const all = JSON.parse(localStorage.getItem(COLLAPSE_KEY) || "{}");
+        all[folderDetail.id] = next;
+        localStorage.setItem(COLLAPSE_KEY, JSON.stringify(all));
+      } catch { /* quota — collapse state is nonessential */ }
+      return next;
+    });
+  };
 
   // Tag vocabulary in this folder — feeds autocomplete convergence + filter chips
   const tagVocabulary = useMemo(() => {
@@ -143,6 +179,35 @@ export default function FolderDetailView({
       (f.courseCode || "").toLowerCase().includes(q)
     );
   }, [allFiles, fileSearch, pins, activeTag]);
+
+  // Sections — named groups inside the folder. Files without a section land
+  // in Unsorted, which always renders last and open by default. Grouping
+  // only activates when at least one file actually has a section: folders
+  // stay completely flat (zero chrome) until the user creates structure.
+  const sectioned = useMemo(() => {
+    if (!files.some((f) => f.section)) return null;
+    const order = folderDetail?.sectionOrder || [];
+    const groups = new Map();
+    const unsorted = [];
+    for (const f of files) {
+      if (f.section) {
+        if (!groups.has(f.section)) groups.set(f.section, []);
+        groups.get(f.section).push(f);
+      } else unsorted.push(f);
+    }
+    const names = [
+      ...order.filter((n) => groups.has(n)),
+      ...[...groups.keys()].filter((n) => !order.includes(n)).sort(),
+    ];
+    return { names, groups, unsorted };
+  }, [files, folderDetail?.sectionOrder]);
+
+  const submitSectionRename = () => {
+    const to = renameValue.trim();
+    if (!to || !renamingSection) { setRenamingSection(null); return; }
+    if (to !== renamingSection) onRenameSection?.(renamingSection, to);
+    setRenamingSection(null);
+  };
 
   const allMcqIds = (folderCategorized.allMcqResources || []).map((r) => r.id);
   const generatingFile = generatingId ? allFiles.find((f) => f.id === generatingId) : null;
@@ -354,46 +419,131 @@ export default function FolderDetailView({
           </div>
         )}
 
-        {/* Files grid */}
-        {tab !== "topics" && (
-          <div className="mt-4 grid grid-cols-1 gap-2 px-5 md:grid-cols-2 md:px-8 lg:px-12 xl:grid-cols-3">
-            {folderLoading ? (
-              <div className="col-span-full"><LoadingState grid count={4} /></div>
-            ) : files.length > 0 ? (
-              files.map((file, i) => (
-                <SpaceFileCard
-                  key={file.id}
-                  file={file}
-                  isBookmarked={bookmarkedIds.has(file.id)}
-                  bookmarkBusy={bookmarkBusyId === file.id}
-                  onToggleBookmark={onToggleBookmark}
-                  onShare={onShare}
-                  onDelete={onDeleteResource}
-                  canDelete={canDeleteFile?.(file)}
-                  onRename={onRenameResource}
-                  onMove={onMoveResource}
-                  onPractice={(f) => f?.contentType === "exam" ? onOpen?.(f.shareToken) : setSheetFile(f)}
-                  mcqProgress={mcqProgress}
-                  index={i}
-                  isPinned={pins.includes(file.id)}
-                  onEditTags={(f) => setTagTarget([f])}
-                  onTogglePin={handleTogglePin}
-                  selecting={selectionMode}
-                  selected={selected?.has(file.id)}
-                  onToggleSelect={toggleSelect}
-                />
-              ))
-            ) : fileSearch ? (
-              <div className="col-span-full">
-                <EmptyState icon="🔍" title={`No files match "${fileSearch}"`} message="Try a different search term." />
+        {/* Files grid — flat until the folder gains sections, then grouped
+            under collapsible headers (Unsorted always last, always starts open) */}
+        {tab !== "topics" && (() => {
+          const renderFile = (file, i) => (
+            <SpaceFileCard
+              key={file.id}
+              file={file}
+              isBookmarked={bookmarkedIds.has(file.id)}
+              bookmarkBusy={bookmarkBusyId === file.id}
+              onToggleBookmark={onToggleBookmark}
+              onShare={onShare}
+              onDelete={onDeleteResource}
+              canDelete={canDeleteFile?.(file)}
+              onRename={onRenameResource}
+              onMove={onMoveResource}
+              onPractice={(f) => f?.contentType === "exam" ? onOpen?.(f.shareToken) : setSheetFile(f)}
+              mcqProgress={mcqProgress}
+              index={i}
+              isPinned={pins.includes(file.id)}
+              onEditTags={(f) => setTagTarget([f])}
+              onTogglePin={handleTogglePin}
+              onMoveSection={(f) => setSectionTarget([f])}
+              selecting={selectionMode}
+              selected={selected?.has(file.id)}
+              onToggleSelect={toggleSelect}
+            />
+          );
+
+          const sectionHeader = (name, count) => (
+            <div className="sp-sec-head" key={`head-${name || "unsorted"}`}>
+              {renamingSection === name ? (
+                <div className="sp-sec-rename">
+                  <input
+                    autoFocus
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") submitSectionRename(); if (e.key === "Escape") setRenamingSection(null); }}
+                    maxLength={60}
+                    className="sp-sec-rename-input"
+                  />
+                  <button type="button" className="sp-sec-rename-save" onClick={submitSectionRename}>✓</button>
+                  <button type="button" className="sp-sec-rename-cancel" onClick={() => setRenamingSection(null)}>✕</button>
+                </div>
+              ) : (
+                <>
+                  <button type="button" className="sp-sec-toggle" onClick={() => toggleSectionCollapsed(name, files.length)}>
+                    <span className={`sp-sec-chev${isSectionCollapsed(name, files.length) ? "" : " open"}`}>▸</span>
+                    <span className="sp-sec-name">{name || "Unsorted"}</span>
+                    <span className="sp-sec-count">{count}</span>
+                  </button>
+                  {name && folderIsOwner && (
+                    <button
+                      type="button"
+                      className="sp-sec-menubtn"
+                      aria-label={`Manage section ${name}`}
+                      onClick={() => setSecMenuFor((cur) => (cur === name ? null : name))}
+                    >⋯</button>
+                  )}
+                  {secMenuFor === name && (
+                    <>
+                      <div className="sp-sec-menu-backdrop" onClick={() => setSecMenuFor(null)} />
+                      <div className="sp-sec-menu">
+                        <button type="button" onClick={() => { setSecMenuFor(null); setRenamingSection(name); setRenameValue(name); }}>
+                          ✏️ Rename
+                        </button>
+                        <button
+                          type="button"
+                          className="sp-sec-menu-danger"
+                          onClick={() => { setSecMenuFor(null); onDeleteSection?.(name); }}
+                        >
+                          🗑 Delete section <span className="sp-sec-menu-hint">files stay in Unsorted</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          );
+
+          if (folderLoading) {
+            return <div className="mt-4 px-5 md:px-8 lg:px-12"><LoadingState grid count={4} /></div>;
+          }
+          if (files.length === 0) {
+            return (
+              <div className="mt-4 px-5 md:px-8 lg:px-12">
+                {fileSearch ? (
+                  <EmptyState icon="🔍" title={`No files match "${fileSearch}"`} message="Try a different search term." />
+                ) : (
+                  <EmptyState icon="📄" title="No materials in this space yet." message="Upload PDFs, notes, or other files to get started." />
+                )}
               </div>
-            ) : (
-              <div className="col-span-full">
-                <EmptyState icon="📄" title="No materials in this space yet." message="Upload PDFs, notes, or other files to get started." />
+            );
+          }
+          if (!sectioned) {
+            return (
+              <div className="mt-4 grid grid-cols-1 gap-2 px-5 md:grid-cols-2 md:px-8 lg:px-12 xl:grid-cols-3">
+                {files.map(renderFile)}
               </div>
-            )}
-          </div>
-        )}
+            );
+          }
+          const gridCls = "grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3";
+          return (
+            <div className="mt-4 px-5 md:px-8 lg:px-12">
+              {sectioned.names.map((name) => {
+                const groupFiles = sectioned.groups.get(name) || [];
+                const collapsed = isSectionCollapsed(name, files.length);
+                return (
+                  <div key={name} className="sp-sec">
+                    {sectionHeader(name, groupFiles.length)}
+                    {!collapsed && <div className={gridCls}>{groupFiles.map(renderFile)}</div>}
+                  </div>
+                );
+              })}
+              {sectioned.unsorted.length > 0 && (
+                <div className="sp-sec">
+                  {sectionHeader(null, sectioned.unsorted.length)}
+                  {!isSectionCollapsed(null, files.length) && (
+                    <div className={gridCls}>{sectioned.unsorted.map(renderFile)}</div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Topics roadmap — stays mounted (hidden) so tab switches don't refetch.
             Rendered for every folder; EmbeddedRoadmapView shows the
@@ -462,6 +612,13 @@ export default function FolderDetailView({
                 onClick={() => { setTagTarget(files.filter((f) => selected.has(f.id))); exitSelection(); }}
               >
                 🏷 Tag
+              </button>
+              <button
+                className="sp-selbar-btn"
+                disabled={!selected.size}
+                onClick={() => { setSectionTarget(files.filter((f) => selected.has(f.id))); exitSelection(); }}
+              >
+                ▤ Section
               </button>
               <button
                 className="sp-selbar-btn danger"
@@ -584,6 +741,20 @@ export default function FolderDetailView({
           busy={tagBusy}
           onSave={handleSaveTags}
           onClose={() => setTagTarget(null)}
+        />
+      )}
+
+      {sectionTarget && (
+        <SectionPicker
+          count={sectionTarget.length}
+          sections={[
+            ...(folderDetail?.sectionOrder || []),
+            ...[...new Set(files.map((f) => f.section).filter(Boolean))].filter(
+              (s) => !(folderDetail?.sectionOrder || []).includes(s)
+            ).sort(),
+          ]}
+          onPick={(section) => { onMoveToSection?.(sectionTarget, section); setSectionTarget(null); }}
+          onClose={() => setSectionTarget(null)}
         />
       )}
 

@@ -2970,9 +2970,12 @@ router.post("/batch", requireAuth, async (req, res) => {
     if (!Array.isArray(ids) || !ids.length || ids.length > 100) {
       return res.status(400).json({ error: "ids must be an array of 1-100 resource ids" });
     }
-    if (!["move", "delete"].includes(action)) {
-      return res.status(400).json({ error: "action must be move or delete" });
+    if (!["move", "delete", "section"].includes(action)) {
+      return res.status(400).json({ error: "action must be move, delete or section" });
     }
+    const section = action === "section"
+      ? (typeof req.body?.section === "string" && req.body.section.trim() ? req.body.section.trim().slice(0, 60) : null)
+      : undefined;
 
     if (action === "move" && folderId) {
       const folder = await prisma.folder.findUnique({ where: { id: folderId }, select: { ownerId: true, deletedAt: true, visibility: true } });
@@ -3000,6 +3003,13 @@ router.post("/batch", requireAuth, async (req, res) => {
           if (resource.uploadedBy !== userId && !isTeacher) { results[id] = "skipped"; continue; }
           if (resource.storagePath) await deleteFile(resource.storagePath);
           await prisma.resource.delete({ where: { id } });
+          results[id] = "ok";
+        } else if (action === "section") {
+          // Sections live on the resource row itself, so they only apply to
+          // files the user owns — bookmarked files stay Unsorted (their
+          // section would leak into the owner's organization otherwise).
+          if (resource.uploadedBy !== userId) { results[id] = "skipped"; continue; }
+          await prisma.resource.update({ where: { id }, data: { section } });
           results[id] = "ok";
         } else {
           // move — mirror the single-move semantics: owners move the resource,
@@ -3033,7 +3043,7 @@ router.post("/batch", requireAuth, async (req, res) => {
 router.patch("/:id", requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    const { title, subject, description, isPremium, department, level, semester, departmentIds, mcqData, universityId, linkShared, tags } = req.body;
+    const { title, subject, description, isPremium, department, level, semester, departmentIds, mcqData, universityId, linkShared, tags, section } = req.body;
 
     const resource = await prisma.resource.findUnique({
       where: { id },
@@ -3096,6 +3106,7 @@ router.patch("/:id", requireAuth, async (req, res) => {
         ...(title && { title }),
         ...(subject && { subject }),
         ...(parsedTags !== undefined && { tags: parsedTags }),
+        ...(section !== undefined && { section: typeof section === "string" && section.trim() ? section.trim().slice(0, 60) : null }),
         ...(description !== undefined && { description }),
         ...(isPremium !== undefined && { isPremium: isPremium === "true" }),
         ...(department !== undefined && { department }),

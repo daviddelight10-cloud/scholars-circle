@@ -5,7 +5,7 @@ import { fetchWithAuth } from "../../lib/authToken.js";
 import { createLiveRoom, getMaterialLives } from "../live-quiz/liveQuizApi.js";
 import { LiveJoinSheet } from "../live-quiz/LiveJoinSheet.jsx";
 
-import { listFolders, listCommunityFolders, createFolder, getFolder, deleteFolder as apiDeleteFolder, restoreFolder as apiRestoreFolder, purgeFolder as apiPurgeFolder, getRecycleBin, bookmarkFolder as apiBookmarkFolder, unbookmarkFolder as apiUnbookmarkFolder, updateFolder as apiUpdateFolder, updateFolderBookmark as apiUpdateFolderBookmark, archiveFolder as apiArchiveFolder, unarchiveFolder as apiUnarchiveFolder, getArchiveSuggestions, moveResource as apiMoveResource, batchResources as apiBatchResources, updateResource as apiUpdateResource } from "../../lib/foldersApi";
+import { listFolders, listCommunityFolders, createFolder, getFolder, deleteFolder as apiDeleteFolder, restoreFolder as apiRestoreFolder, purgeFolder as apiPurgeFolder, getRecycleBin, bookmarkFolder as apiBookmarkFolder, unbookmarkFolder as apiUnbookmarkFolder, updateFolder as apiUpdateFolder, updateFolderBookmark as apiUpdateFolderBookmark, archiveFolder as apiArchiveFolder, unarchiveFolder as apiUnarchiveFolder, getArchiveSuggestions, moveResource as apiMoveResource, batchResources as apiBatchResources, updateResource as apiUpdateResource, manageFolderSection } from "../../lib/foldersApi";
 import { submitReport } from "../../lib/reportsApi.js";
 import { getMyProfile } from "../../lib/profileApi.js";
 import { setUserDepartment } from "../../lib/departments.js";
@@ -837,6 +837,50 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       if (activeFolder) fetchFolderDetail(activeFolder);
     } catch (err) {
       showToast(err.message || "Failed to save tags");
+    }
+  };
+
+  // Move files into a named section inside the active folder. New section
+  // names append to the folder's sectionOrder so ordering survives reloads.
+  const handleMoveToSection = async (files, section) => {
+    if (!activeFolder || !files?.length) return;
+    try {
+      const res = await apiBatchResources(files.map((f) => f.id), "section", null, { section });
+      if (section && !(folderDetail?.sectionOrder || []).includes(section)) {
+        await apiUpdateFolder(activeFolder, { sectionOrder: [...(folderDetail?.sectionOrder || []), section] }).catch(() => {});
+      }
+      showToast(
+        res.skipped > 0
+          ? `Sectioned ${res.done} — ${res.skipped} skipped (not yours)`
+          : section ? `Moved to "${section}" ✓` : "Moved to Unsorted ✓",
+        { icon: "check" }
+      );
+      if (activeFolder) fetchFolderDetail(activeFolder);
+    } catch (err) {
+      showToast(err.message || "Failed to move files");
+    }
+  };
+
+  const handleRenameSection = async (from, to) => {
+    if (!activeFolder) return;
+    try {
+      await manageFolderSection(activeFolder, { action: "rename", from, to });
+      showToast(`Section renamed to "${to}" ✓`, { icon: "check" });
+      if (activeFolder) fetchFolderDetail(activeFolder);
+    } catch (err) {
+      showToast(err.message || "Failed to rename section");
+    }
+  };
+
+  // Deleting a section never destroys files — they fall back to Unsorted.
+  const handleDeleteSection = async (name) => {
+    if (!activeFolder) return;
+    try {
+      await manageFolderSection(activeFolder, { action: "delete", from: name });
+      showToast(`"${name}" removed — files are in Unsorted`, { icon: "check" });
+      if (activeFolder) fetchFolderDetail(activeFolder);
+    } catch (err) {
+      showToast(err.message || "Failed to delete section");
     }
   };
 
@@ -2293,6 +2337,9 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
         onBatchMove={(ids) => setMoveTarget({ batch: true, ids, title: `${ids.length} files` })}
         onBatchDelete={handleBatchDelete}
         onSaveTags={handleSaveTags}
+        onMoveToSection={handleMoveToSection}
+        onRenameSection={handleRenameSection}
+        onDeleteSection={handleDeleteSection}
         canDeleteFile={canDeleteFile}
         onStartStudying={(topicCtx) => {
           const detail = {

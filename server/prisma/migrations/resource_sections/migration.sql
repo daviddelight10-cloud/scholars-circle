@@ -1,0 +1,2 @@
+ALTER TABLE "Resource" ADD COLUMN "section" TEXT;
+ALTER TABLE "Folder" ADD COLUMN "sectionOrder" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

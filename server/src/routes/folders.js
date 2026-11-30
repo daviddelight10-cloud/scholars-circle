@@ -648,7 +648,7 @@ router.get("/:id/pending", requireAuth, requireRole("TEACHER", "LECTURER"), asyn
 router.patch("/:id", requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, courseCode, visibility, departmentIds, generateShareToken, level, semester } = req.body;
+    const { name, courseCode, visibility, departmentIds, generateShareToken, level, semester, sectionOrder } = req.body;
 
     const folder = await prisma.folder.findUnique({ where: { id } });
     if (!folder || folder.deletedAt) {
@@ -663,6 +663,11 @@ router.patch("/:id", requireAuth, async (req, res) => {
     if (courseCode !== undefined) data.courseCode = courseCode?.trim() || null;
     if (level !== undefined) data.level = level || null;
     if (semester !== undefined) data.semester = semester || null;
+    if (sectionOrder !== undefined) {
+      data.sectionOrder = Array.isArray(sectionOrder)
+        ? sectionOrder.filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim()).slice(0, 40)
+        : [];
+    }
 
     if (visibility !== undefined) {
       const user = await prisma.user.findUnique({
@@ -713,6 +718,54 @@ router.patch("/:id", requireAuth, async (req, res) => {
   } catch (error) {
     console.error("Error updating folder:", error);
     res.status(500).json({ error: error.message || "Failed to update folder" });
+  }
+});
+
+// POST /api/folders/:id/sections — rename or delete a section in one request.
+// Rename moves every owned resource with that section to the new name and
+// rewrites sectionOrder; delete drops files back to Unsorted (never destructive)
+// and removes the name from sectionOrder.
+router.post("/:id/sections", requireAuth, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { action, from } = req.body || {};
+    const to = typeof req.body?.to === "string" ? req.body.to.trim().slice(0, 60) : null;
+    const section = typeof from === "string" ? from.trim() : "";
+
+    if (!["rename", "delete"].includes(action)) {
+      return res.status(400).json({ error: "action must be rename or delete" });
+    }
+    if (!section) return res.status(400).json({ error: "from is required" });
+    if (action === "rename" && !to) return res.status(400).json({ error: "to is required for rename" });
+
+    const folder = await prisma.folder.findUnique({ where: { id } });
+    if (!folder || folder.deletedAt) return res.status(404).json({ error: "Folder not found" });
+    if (folder.ownerId !== req.user.sub) {
+      return res.status(403).json({ error: "Only the owner can manage sections" });
+    }
+
+    const newSection = action === "rename" ? to : null;
+    const updated = await prisma.resource.updateMany({
+      where: { folderId: id, uploadedBy: req.user.sub, section },
+      data: { section: newSection },
+    });
+
+    // Rewrite sectionOrder: rename swaps the name in place, delete drops it.
+    const order = Array.isArray(folder.sectionOrder) ? folder.sectionOrder : [];
+    let nextOrder;
+    if (action === "rename") {
+      nextOrder = order.map((s) => (s === section ? newSection : s));
+      if (!nextOrder.includes(newSection)) nextOrder.push(newSection);
+    } else {
+      nextOrder = order.filter((s) => s !== section);
+    }
+    nextOrder = [...new Set(nextOrder.filter(Boolean))];
+    await prisma.folder.update({ where: { id }, data: { sectionOrder: nextOrder } });
+
+    res.json({ success: true, updated: updated.count, sectionOrder: nextOrder });
+  } catch (error) {
+    console.error("Error managing folder section:", error);
+    res.status(500).json({ error: "Failed to update section" });
   }
 });
 

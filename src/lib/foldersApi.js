@@ -194,10 +194,10 @@ export async function getPendingResources(folderId) {
 
 // Batch move/delete — one round trip, server loops internally.
 // Returns { results: {id: "ok"|"skipped"|"error"}, done, skipped }.
-export async function batchResources(ids, action, folderId = null) {
+export async function batchResources(ids, action, folderId = null, extra = {}) {
   const res = await authFetch(`${API_BASE}/api/resources/batch`, {
     method: "POST",
-    body: JSON.stringify({ ids, action, folderId }),
+    body: JSON.stringify({ ids, action, folderId, ...extra }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -215,6 +215,20 @@ export async function updateResource(resourceId, fields) {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error || "Failed to update material");
+  }
+  return res.json();
+}
+
+// Rename or delete a section inside a folder — server rewrites both the
+// resource rows and the folder's sectionOrder in one request.
+export async function manageFolderSection(folderId, payload) {
+  const res = await authFetch(`${API_BASE}/api/folders/${folderId}/sections`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || "Failed to update section");
   }
   return res.json();
 }
