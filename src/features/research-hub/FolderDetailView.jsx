@@ -241,7 +241,7 @@ export default function FolderDetailView({
 
   if (folderDeleted) {
     return (
-      <div className="mx-auto w-full max-w-[1400px]" style={{ paddingBottom: "96px" }}>
+      <div className="mx-auto w-full max-w-[1400px]" style={{ paddingBottom: "96px", minHeight: "100dvh", background: "var(--app-bg)" }}>
         <div className="sp-header px-5 md:px-8 lg:px-12">
           <button
             onClick={onClose}
@@ -262,7 +262,7 @@ export default function FolderDetailView({
 
   return (
     <>
-      <div className="mx-auto w-full max-w-[1400px]" style={{ paddingBottom: "96px" }}>
+      <div className="mx-auto w-full max-w-[1400px]" style={{ paddingBottom: "96px", minHeight: "100dvh", background: "var(--app-bg)" }}>
 
         {/* Sticky app header */}
         <div className="sp-header px-5 md:px-8 lg:px-12">
@@ -466,7 +466,7 @@ export default function FolderDetailView({
 
           const sectionHeader = (name, count) => (
             <div className="sp-sec-head" key={`head-${name || "unsorted"}`}>
-              {renamingSection === name ? (
+              {renamingSection != null && renamingSection === name ? (
                 <div className="sp-sec-rename">
                   <input
                     autoFocus
