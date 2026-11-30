@@ -63,7 +63,11 @@ export function GroupsTab({ token, me, subjects = [], isFaculty, joinCode, onJoi
   useEffect(() => {
     loadMine();
     const iv = setInterval(loadMine, 30000); // keeps unread + Live chips fresh
-    return () => clearInterval(iv);
+    // Instant refresh when a chat marks itself read — otherwise pills stay
+    // stale for up to 30s after the user read everything.
+    const onRead = () => loadMine();
+    window.addEventListener("sc-group-read", onRead);
+    return () => { clearInterval(iv); window.removeEventListener("sc-group-read", onRead); };
   }, [loadMine]);
   useEffect(() => { if (section === "discover") loadDiscover(); }, [section, loadDiscover]);
 

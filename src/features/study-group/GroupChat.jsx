@@ -70,12 +70,16 @@ export default function GroupChat({ classroomId, token, currentUser, onOpenResou
   const markRead = useCallback(() => {
     if (Date.now() - lastMarkRead.current < 15000) return;
     lastMarkRead.current = Date.now();
-    groupChatApi.markRead({ token, classroomId }).catch(() => {});
+    groupChatApi.markRead({ token, classroomId })
+      .then(() => window.dispatchEvent(new CustomEvent("sc-group-read")))
+      .catch(() => {});
   }, [token, classroomId]);
 
   // Catch messages viewed inside the throttle window right before exit.
   useEffect(() => () => {
-    groupChatApi.markRead({ token, classroomId }).catch(() => {});
+    groupChatApi.markRead({ token, classroomId })
+      .then(() => window.dispatchEvent(new CustomEvent("sc-group-read")))
+      .catch(() => {});
   }, [token, classroomId]);
 
   const load = useCallback(async () => {

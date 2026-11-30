@@ -381,6 +381,12 @@ router.post("/:classroomId/messages", requireAuth, async (req, res) => {
       if (!orig) return res.status(404).json({ error: "Reply target not found" });
     }
 
+    // Sending implies reading — advance the sender's cursor so their own
+    // unread count doesn't include messages they already saw. Fire-and-forget.
+    prisma.classroomMember.updateMany({
+      where: { classroomId, userId },
+      data: { lastReadAt: new Date() },
+    }).catch(() => {});
     const message = await prisma.classroomMessage.create({
       data: {
         classroomId,
