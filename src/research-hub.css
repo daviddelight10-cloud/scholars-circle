@@ -2476,6 +2476,24 @@ button.ts-stat:hover .l, button.ts-stat[aria-expanded="true"] .l { color: var(--
   color: #151005;
   box-shadow: 0 2px 8px rgba(255,179,0,.3);
 }
+/* Result-count badge inside the Documents segment — keeps tag-filter
+   effects visible even while browsing Decks. */
+.mc-seg-count {
+  display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px;
+  background: rgba(255,179,0,.16); color: var(--mc-text);
+  font-size: 11px; font-weight: 800; line-height: 1.5; vertical-align: 1px;
+}
+.mc-seg button.on .mc-seg-count { background: rgba(21,16,5,.16); color: inherit; }
+/* Nudge state — tags active but the user is on the Decks tab, where the
+   filter can't reach. The warm pulse points at where the results live. */
+.mc-seg-count.nudge {
+  background: linear-gradient(160deg, #FFC933, #F0A500); color: #151005;
+  animation: mc-seg-nudge 2.4s ease-in-out infinite;
+}
+@keyframes mc-seg-nudge {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255,179,0,.45); }
+  50% { box-shadow: 0 0 0 5px rgba(255,179,0,0); }
+}
 
 /* Clear-filters chip — appears only when filters are active */
 .mc-clearbtn {

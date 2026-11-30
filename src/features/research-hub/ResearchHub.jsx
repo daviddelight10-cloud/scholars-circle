@@ -1955,10 +1955,41 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
   // Documents tab — grouped like Decks (university → popular → recent),
   // capped so first paint isn't a wall of hundreds of cards.
   const [docsExpanded, setDocsExpanded] = useState(false);
-  useEffect(() => { setDocsExpanded(false); }, [search, filters, communityType]);
+  useEffect(() => { setDocsExpanded(false); }, [search, filters, communityType, communityTags]);
   const docSections = useMemo(() => {
     const list = docsExpanded ? visiblePdfs : visiblePdfs.slice(0, DOCS_PAGE);
     const uniName = userProfile?.university?.name;
+    // Your school first, then proven value (saves), then recency — the
+    // ordering a focused hunt wants.
+    const byRelevance = (arr) => [...arr].sort((a, b) => {
+      const aU = userUniId && a.universityId && String(a.universityId) === String(userUniId) ? 1 : 0;
+      const bU = userUniId && b.universityId && String(b.universityId) === String(userUniId) ? 1 : 0;
+      if (aU !== bU) return bU - aU;
+      const bm = (b._count?.bookmarks || 0) - (a._count?.bookmarks || 0);
+      if (bm !== 0) return bm;
+      return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+    });
+    // Tag/filter hunting skips the browse-mode university/popular/recent
+    // split — a small result set fragmented into labeled slivers is noise.
+    const hunting = activeFilterCount > 0 || communityTags.length > 0 || !!search;
+    if (hunting) {
+      // Past questions are hunted by course, not recency — "BCH 201" as a
+      // group is one scan where a flat list is a dig. Group keys fold case
+      // and spacing so "BCH201"/"bch 201" land together.
+      if (communityTags.includes("past-question")) {
+        const groups = new Map();
+        for (const r of list) {
+          const raw = (r.courseCode || r.subject || "").trim();
+          const key = raw.toLowerCase().replace(/\s+/g, "") || "__other";
+          if (!groups.has(key)) groups.set(key, { label: raw, pdfs: [] });
+          groups.get(key).pdfs.push(r);
+        }
+        return [...groups.values()]
+          .map((g) => ({ label: g.label || "Other", pdfs: byRelevance(g.pdfs) }))
+          .sort((a, b) => b.pdfs.length - a.pdfs.length);
+      }
+      return [{ label: null, pdfs: byRelevance(list) }];
+    }
     const fromUni = list.filter((r) => userUniId && r.universityId && String(r.universityId) === String(userUniId));
     const uniIds = new Set(fromUni.map((r) => r.id));
     const popular = list.filter((r) => !uniIds.has(r.id) && (r._count?.bookmarks || 0) >= 3);
@@ -1969,7 +2000,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       ...(popular.length > 0 ? [{ label: "Popular", pdfs: popular }] : []),
       ...(rest.length > 0 ? [{ label: "Recent", pdfs: rest }] : []),
     ];
-  }, [visiblePdfs, docsExpanded, userUniId, userProfile]);
+  }, [visiblePdfs, docsExpanded, userUniId, userProfile, communityTags, activeFilterCount, search]);
 
   // Filter-pill option lists (levels + schools seen in the community feed)
   const levelOptions = useMemo(() => {
@@ -2495,6 +2526,9 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
                   onClick={() => { haptics.selection(); setCommunityType(s.value); }}
                 >
                   {s.label}
+                  {s.value === "pdf" && communityTags.length > 0 && (
+                    <span className={`mc-seg-count${communityType !== "pdf" ? " nudge" : ""}`}>{visiblePdfs.length}</span>
+                  )}
                 </button>
               ))}
             </div>
@@ -2522,7 +2556,12 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
                     className={`sp-tagfilter${name === "past-question" ? " hot" : ""}${active ? " active" : ""}`}
                     onClick={() => {
                       haptics.selection();
-                      setCommunityTags((cur) => cur.includes(name) ? cur.filter((t) => t !== name) : [...cur, name]);
+                      const activating = !communityTags.includes(name);
+                      setCommunityTags((cur) => activating ? [...cur, name] : cur.filter((t) => t !== name));
+                      // Tags only mean something for documents — complete the
+                      // gesture instead of leaving the user on a decks view
+                      // the filter can't touch.
+                      if (activating) setCommunityType("pdf");
                     }}
                   >
                     {name === "past-question" ? "📋 " : ""}{name} · {count}
@@ -2712,8 +2751,8 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
                         ) : (
                           <>
                             {docSections.map((section) => (
-                              <div key={section.label}>
-                                <div className="mc-section-label">{section.label.toUpperCase()}</div>
+                              <div key={section.label || "all"}>
+                                {section.label && <div className="mc-section-label">{section.label.toUpperCase()}</div>}
                                 <div className="mc-pdfs-grid">
                                   {section.pdfs.map((resource) => (
                                     <PdfCard
