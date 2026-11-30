@@ -2017,6 +2017,13 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     ];
   }, [visiblePdfs, docsExpanded, userUniId, userProfile, communityTags, activeFilterCount, search]);
 
+  // Cold-start recruiting — a student whose school has no presence yet is
+  // supply waiting to happen. The banner converts the gap into an upload,
+  // but only in clean browse mode (never mid-hunt).
+  const browsingClean = !search && activeFilterCount === 0 && communityTags.length === 0;
+  const noSchoolDocs = !!(userUniId && !visiblePdfs.some((r) => r.universityId && String(r.universityId) === String(userUniId)));
+  const noSchoolDecks = !!(userUniId && !communityFolders.some((f) => f.university?.id && String(f.university.id) === String(userUniId)));
+
   // Filter-pill option lists (levels + schools seen in the community feed)
   const levelOptions = useMemo(() => {
     const set = new Set();
@@ -2691,7 +2698,18 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
                             message={communityEmptyStates.folders.message}
                           />
                         ) : (
-                          communityFolderSections.map((section, si) => (
+                          <>
+                            {browsingClean && noSchoolDecks && (
+                              <button type="button" className="mc-recruit" onClick={() => { haptics.selection(); setShowCreateFolder(true); }}>
+                                <span className="mc-recruit-emoji">📣</span>
+                                <span className="mc-recruit-text">
+                                  <b>No decks from {userProfile?.university?.name || "your school"} yet</b>
+                                  <span>Start one for your course — coursemates will save it</span>
+                                </span>
+                                <span className="mc-recruit-cta">Create</span>
+                              </button>
+                            )}
+                          {communityFolderSections.map((section, si) => (
                             <div key={section.label || si}>
                               {section.label && (
                                 <div className="mc-section-label">{section.label.toUpperCase()}</div>
@@ -2772,6 +2790,16 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
                           )
                         ) : (
                           <>
+                            {browsingClean && noSchoolDocs && (
+                              <button type="button" className="mc-recruit" onClick={() => { haptics.selection(); setShowUploadWizard(true); }}>
+                                <span className="mc-recruit-emoji">📣</span>
+                                <span className="mc-recruit-text">
+                                  <b>No documents from {userProfile?.university?.name || "your school"} yet</b>
+                                  <span>Be the first to share — one past question helps your whole year</span>
+                                </span>
+                                <span className="mc-recruit-cta">Upload</span>
+                              </button>
+                            )}
                             {docSections.map((section) => (
                               <div key={section.label || "all"}>
                                 {section.label && <div className="mc-section-label">{section.label.toUpperCase()}</div>}
