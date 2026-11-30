@@ -1,4 +1,11 @@
 /* ── The Arena — competitive hub ─────────────────────────────── */
+.arena, .arena-duel-sheet {
+  --ar-muted: var(--app-dim, rgba(238,240,255,.55));
+  --ar-line: var(--app-line, rgba(255,255,255,.09));
+  --ar-tint: var(--ar-tint);
+  --ar-tint-med: var(--app-tint-med, rgba(255,255,255,.09));
+  --ar-gold: #ffb547; --ar-green: #6ee7a0; --ar-purple: #c0b2ff; --ar-pink: #ff6b8a;
+}
 .arena {
   min-height: 100dvh;
   background: var(--app-bg, #0b0e1a);
@@ -14,8 +21,8 @@
 .arena-back {
   width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
-  background: var(--app-tint-soft, rgba(255,255,255,.06));
-  border: 1px solid var(--app-stroke, rgba(255,255,255,.09));
+  background: var(--ar-tint);
+  border: 1px solid var(--ar-line);
   color: inherit; cursor: pointer; transition: .15s;
 }
 .arena-back:active { transform: scale(.93); }
@@ -23,7 +30,7 @@
   font-family: var(--hm-font-display, inherit);
   font-size: 21px; font-weight: 800; margin: 0; letter-spacing: -.01em;
 }
-.arena-head-t p { font-size: 11.5px; color: var(--hm-muted, rgba(238,240,255,.55)); margin: 2px 0 0; }
+.arena-head-t p { font-size: 11.5px; color: var(--ar-muted); margin: 2px 0 0; }
 
 /* mode tiles */
 .arena-modes { display: flex; flex-direction: column; gap: 10px; }
@@ -31,8 +38,8 @@
   display: flex; align-items: center; gap: 13px; width: 100%;
   padding: 15px 14px; border-radius: 18px; cursor: pointer;
   text-align: left; font-family: inherit; color: inherit;
-  border: 1px solid var(--app-stroke, rgba(255,255,255,.09));
-  background: var(--app-tint-soft, rgba(255,255,255,.045));
+  border: 1px solid var(--ar-line);
+  background: var(--ar-tint);
   transition: transform .15s, border-color .15s; position: relative;
 }
 .arena-mode:active { transform: scale(.98); }
@@ -41,18 +48,18 @@
   display: flex; align-items: center; justify-content: center;
 }
 .arena-mode.daily .arena-mode-ic {
-  color: #ffb547; background: rgba(255,181,71,.13); border: 1px solid rgba(255,181,71,.32);
+  color: var(--ar-gold); background: rgba(255,181,71,.13); border: 1px solid rgba(255,181,71,.32);
 }
 .arena-mode.duel .arena-mode-ic {
-  color: #ff6b8a; background: rgba(255,107,138,.12); border: 1px solid rgba(255,107,138,.3);
+  color: var(--ar-pink); background: rgba(255,107,138,.12); border: 1px solid rgba(255,107,138,.3);
 }
 .arena-mode.golive .arena-mode-ic {
-  color: #6ee7a0; background: rgba(110,231,160,.1); border: 1px solid rgba(110,231,160,.3);
+  color: var(--ar-green); background: rgba(110,231,160,.1); border: 1px solid rgba(110,231,160,.3);
 }
 .arena-mode-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .arena-mode-t strong { font-size: 14.5px; font-weight: 750; }
 .arena-mode-t small {
-  font-size: 11px; line-height: 1.45; color: var(--hm-muted, rgba(238,240,255,.55));
+  font-size: 11px; line-height: 1.45; color: var(--ar-muted);
 }
 .arena-mode-badge {
   position: absolute; top: 10px; right: 12px;
@@ -60,21 +67,21 @@
   padding: 3px 7px; border-radius: 20px;
 }
 .arena-mode-badge.live {
-  color: #ff6b8a; background: rgba(255,107,138,.13);
+  color: var(--ar-pink); background: rgba(255,107,138,.13);
   display: inline-flex; align-items: center; gap: 4px;
 }
 .arena-mode-badge.live i {
   width: 5px; height: 5px; border-radius: 50%; background: #ff6b8a;
   animation: hm-arena-pulse 1.6s ease-in-out infinite;
 }
-.arena-mode-badge.soon { color: rgba(238,240,255,.5); background: rgba(255,255,255,.07); }
+.arena-mode-badge.soon { color: var(--ar-muted); background: var(--ar-tint-med); }
 
 /* sections */
 .arena-sec { margin-top: 24px; }
 .arena-sec h2 {
   display: flex; align-items: center; gap: 7px;
   font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
-  color: var(--hm-muted, rgba(238,240,255,.6)); margin: 0 2px 10px;
+  color: var(--ar-muted); margin: 0 2px 10px;
 }
 .arena-live-dot {
   width: 7px; height: 7px; border-radius: 50%; background: #ff6b8a;
@@ -85,8 +92,8 @@
   display: flex; align-items: center; gap: 12px; width: 100%;
   padding: 12px 13px; margin-bottom: 8px; border-radius: 15px; cursor: pointer;
   text-align: left; font-family: inherit; color: inherit;
-  border: 1px solid var(--app-stroke, rgba(255,255,255,.08));
-  background: var(--app-tint-soft, rgba(255,255,255,.04));
+  border: 1px solid var(--ar-line);
+  background: var(--ar-tint);
   transition: transform .15s;
 }
 .arena-row:active { transform: scale(.985); }
@@ -94,9 +101,9 @@
   width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
 }
-.arena-row-ic.red { color: #ff6b8a; background: rgba(255,107,138,.12); }
-.arena-row-ic.purple { color: #c0b2ff; background: rgba(139,108,255,.14); }
-.arena-row-ic.gold { color: #ffb547; background: rgba(255,181,71,.13); }
+.arena-row-ic.red { color: var(--ar-pink); background: rgba(255,107,138,.12); }
+.arena-row-ic.purple { color: var(--ar-purple); background: rgba(139,108,255,.14); }
+.arena-row-ic.gold { color: var(--ar-gold); background: rgba(255,181,71,.13); }
 .arena-row-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .arena-row-t strong {
   font-size: 13px; font-weight: 700;
@@ -104,29 +111,29 @@
 }
 .arena-row-t small {
   display: flex; align-items: center; gap: 4px;
-  font-size: 10.5px; color: var(--hm-muted, rgba(238,240,255,.55));
+  font-size: 10.5px; color: var(--ar-muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.arena-row-go { color: var(--hm-muted, rgba(238,240,255,.4)); flex-shrink: 0; }
+.arena-row-go { color: var(--ar-muted); flex-shrink: 0; }
 .arena-join {
-  font-size: 11px; font-weight: 800; color: #ff6b8a;
+  font-size: 11px; font-weight: 800; color: var(--ar-pink);
   padding: 6px 12px; border-radius: 20px; background: rgba(255,107,138,.13);
   flex-shrink: 0;
 }
 .arena-done {
-  font-size: 10px; font-weight: 800; color: #6ee7a0; text-transform: uppercase;
+  font-size: 10px; font-weight: 800; color: var(--ar-green); text-transform: uppercase;
   letter-spacing: .05em; flex-shrink: 0;
 }
 
 .arena-err {
   margin-top: 14px; padding: 11px 13px; border-radius: 12px;
-  font-size: 12px; color: #ff9d9d; background: rgba(255,107,107,.09);
+  font-size: 12px; color: var(--ar-err, #ff9d9d); background: rgba(255,107,107,.09);
   border: 1px solid rgba(255,107,107,.22);
 }
 
 .arena-empty {
   margin-top: 40px; text-align: center; padding: 30px 24px;
-  color: var(--hm-muted, rgba(238,240,255,.55));
+  color: var(--ar-muted);
   display: flex; flex-direction: column; align-items: center; gap: 8px;
 }
 .arena-empty strong { color: inherit; font-size: 14.5px; }
@@ -145,25 +152,25 @@
 .adu-orb {
   width: 42px; height: 42px; border-radius: 14px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
-  color: #ff6b8a; background: rgba(255,107,138,.12); border: 1px solid rgba(255,107,138,.3);
+  color: var(--ar-pink); background: rgba(255,107,138,.12); border: 1px solid rgba(255,107,138,.3);
 }
 .adu-title { font-size: 16px; font-weight: 800; }
-.adu-sub { font-size: 11px; color: var(--hm-muted, rgba(238,240,255,.55)); margin-top: 1px; }
+.adu-sub { font-size: 11px; color: var(--ar-muted); margin-top: 1px; }
 .adu-x {
   margin-left: auto; width: 34px; height: 34px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(255,255,255,.06); border: none; color: inherit; cursor: pointer;
+  background: var(--ar-tint-med); border: none; color: inherit; cursor: pointer;
 }
 .adu-label {
   margin: 16px 2px 8px; font-size: 11px; font-weight: 800;
   letter-spacing: .05em; text-transform: uppercase;
-  color: var(--hm-muted, rgba(238,240,255,.55));
+  color: var(--ar-muted);
 }
 .adu-search {
   display: flex; align-items: center; gap: 8px;
   padding: 9px 12px; border-radius: 12px;
-  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09);
-  color: var(--hm-muted, rgba(238,240,255,.5));
+  background: var(--ar-tint); border: 1px solid var(--ar-line);
+  color: var(--ar-muted);
 }
 .adu-search input {
   flex: 1; background: none; border: none; outline: none;
@@ -174,13 +181,13 @@
   display: flex; align-items: center; gap: 10px; width: 100%;
   padding: 10px 11px; margin-bottom: 5px; border-radius: 12px; cursor: pointer;
   text-align: left; font-family: inherit; color: inherit;
-  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07);
+  background: var(--ar-tint); border: 1px solid var(--ar-line);
   transition: .15s;
 }
 .adu-peer:active { transform: scale(.985); }
 .adu-peer-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .adu-peer-t b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.adu-peer-t small { font-size: 10px; color: var(--hm-muted, rgba(238,240,255,.5)); }
+.adu-peer-t small { font-size: 10px; color: var(--ar-muted); }
 .adu-picked {
   display: flex; align-items: center; gap: 8px;
   padding: 10px 12px; border-radius: 12px;
@@ -193,22 +200,22 @@
 }
 .adu-streak {
   display: inline-flex; align-items: center; gap: 3px;
-  font-size: 10.5px; font-weight: 800; color: #ffb547;
+  font-size: 10.5px; font-weight: 800; color: var(--ar-gold);
 }
 .adu-change {
-  font-size: 10.5px; font-weight: 700; color: var(--hm-muted, rgba(238,240,255,.55));
+  font-size: 10.5px; font-weight: 700; color: var(--ar-muted);
   background: none; border: none; cursor: pointer; text-decoration: underline;
   font-family: inherit;
 }
 .adu-pickmat {
   display: flex; align-items: center; gap: 8px; width: 100%;
   padding: 12px; border-radius: 12px; cursor: pointer;
-  font-family: inherit; font-size: 13px; font-weight: 700; color: #ffb547;
+  font-family: inherit; font-size: 13px; font-weight: 700; color: var(--ar-gold);
   background: rgba(255,181,71,.07); border: 1px dashed rgba(255,181,71,.4);
 }
 .adu-err {
   margin-top: 10px; padding: 10px 12px; border-radius: 11px;
-  font-size: 12px; color: #ff9d9d; background: rgba(255,107,107,.09);
+  font-size: 12px; color: var(--ar-err, #ff9d9d); background: rgba(255,107,107,.09);
   border: 1px solid rgba(255,107,107,.22);
 }
 .adu-send {
@@ -220,7 +227,7 @@
 }
 .adu-send:disabled { opacity: .45; cursor: not-allowed; }
 .adu-send:not(:disabled):active { transform: scale(.98); }
-.adu-note { font-size: 10.5px; color: var(--hm-muted, rgba(238,240,255,.45)); margin-top: 8px; }
+.adu-note { font-size: 10.5px; color: var(--ar-muted); margin-top: 8px; }
 
 /* ── Duel invite / active cards in the hub ── */
 .arena-duelcard {
@@ -236,7 +243,7 @@
 }
 .arena-duelcard small {
   display: block; font-size: 10.5px; font-weight: 400;
-  color: var(--hm-muted, rgba(238,240,255,.55)); margin-top: 2px;
+  color: var(--ar-muted); margin-top: 2px;
 }
 .arena-duelcard-actions { display: flex; gap: 7px; flex-shrink: 0; }
 .arena-duelcard-accept {
@@ -247,26 +254,34 @@
 .arena-duelcard-decline {
   padding: 8px 12px; border-radius: 20px; cursor: pointer;
   font-family: inherit; font-size: 11.5px; font-weight: 700;
-  color: var(--hm-muted, rgba(238,240,255,.6));
-  background: none; border: 1px solid rgba(255,255,255,.15);
+  color: var(--ar-muted);
+  background: none; border: 1px solid var(--ar-line);
 }
 
 /* ── Streak pact ── */
-.arena-pact-flame { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.04); color: rgba(255,255,255,.25); flex: none; }
+.arena-pact-flame { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--ar-tint); color: var(--ar-muted); opacity: .8; flex: none; }
 .arena-pact-flame.lit { color: #FF8A3D; background: rgba(255,138,61,.12); box-shadow: 0 0 18px rgba(255,138,61,.25); }
 .arena-pact-flame b { position: absolute; bottom: -4px; right: -4px; background: #FF8A3D; color: #1a0e04; font-size: 10px; font-weight: 800; min-width: 17px; height: 17px; border-radius: 999px; display: grid; place-items: center; padding: 0 3px; }
-.arena-pact-search { width: 100%; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.05); color: inherit; font-size: 14px; margin-bottom: 8px; outline: none; }
+.arena-pact-search { width: 100%; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--ar-line); background: var(--ar-tint); color: inherit; font-size: 14px; margin-bottom: 8px; outline: none; }
 .arena-pact-search:focus { border-color: rgba(255,182,39,.5); }
 .arena-row.compact { padding: 9px 12px; }
 .arena-pact-empty { font-size: 12.5px; opacity: .5; text-align: center; padding: 10px 0 4px; margin: 0; }
-.arena-pact-cancel { display: block; margin: 8px auto 0; background: none; border: none; color: rgba(255,255,255,.5); font-size: 12.5px; cursor: pointer; padding: 6px 14px; }
+.arena-pact-cancel { display: block; margin: 8px auto 0; background: none; border: none; color: var(--ar-muted); font-size: 12.5px; cursor: pointer; padding: 6px 14px; }
 .arena-pact-actions { display: flex; gap: 8px; flex: none; }
 .arena-pact-yes, .arena-pact-no { width: 34px; height: 34px; border-radius: 50%; border: none; display: grid; place-items: center; cursor: pointer; }
 .arena-pact-yes { background: rgba(110,231,160,.15); color: #6EE7A0; }
 .arena-pact-no { background: rgba(255,94,126,.12); color: #FF5E7E; }
-.arena-pact-end { flex: none; background: none; border: 1px solid rgba(255,255,255,.12); color: rgba(255,255,255,.45); font-size: 11.5px; border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+.arena-pact-end { flex: none; background: none; border: 1px solid var(--ar-line); color: var(--ar-muted); font-size: 11.5px; border-radius: 999px; padding: 5px 12px; cursor: pointer; }
 
 /* ── Activity inbox ── */
 .arena-notice { margin-bottom: 6px; }
 .arena-notice.unread { border-color: rgba(255,181,71,.5); background: rgba(255,181,71,.07); }
 .arena-notice-when { flex: none; opacity: .5; font-size: 10.5px; }
+
+/* ── Light theme: darker accents for contrast on cream ── */
+html[data-theme="light"] .arena, html[data-theme="light"] .arena-duel-sheet {
+  --ar-gold: #A86A00; --ar-green: #138A57; --ar-purple: #6B4FD6; --ar-pink: #D63A5E; --ar-err: #C0392B;
+}
+html[data-theme="light"] .arena-mode, html[data-theme="light"] .arena-row { box-shadow: 0 1px 2px rgba(60,45,20,.06); }
+html[data-theme="light"] .arena-pact-flame.lit { color: #E0661A; }
+html[data-theme="light"] .arena-notice.unread { background: rgba(214,140,20,.1); border-color: rgba(214,140,20,.45); }
