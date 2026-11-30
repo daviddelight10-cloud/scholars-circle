@@ -8,6 +8,8 @@ import { Composer } from "./Composer";
 import { ProfileSheet } from "./ProfileSheet";
 import { MessagesTab } from "../messages/MessagesTab";
 import { GroupsTab } from "../groups/GroupsTab";
+import { PeopleTab } from "./PeopleTab";
+import { PactStrip } from "../arena/PactStrip.jsx";
 import { Avatar, SectionHeader, displayTitle, FdScreen } from "./feedUi";
 import { usePullToRefresh } from "../../lib/usePullToRefresh";
 import { localDayKey } from "../../lib/dayKey.js";
@@ -19,6 +21,7 @@ import "../../feed.css";
 
 const TABS = [
   { key: "feed", label: "Feed" },
+  { key: "people", label: "People" },
   { key: "groups", label: "Groups" },
   { key: "chats", label: "Chat" },
 ];
@@ -482,6 +485,8 @@ export default function Feed({ authUser, token, subjects = [], onOpenTab, onOpen
                 ))}
               </div>
 
+              <PactStrip onOpenTab={onOpenTab} onFindPartner={() => setTab("people")} />
+
               <Composer token={token} me={me} subjects={subjects} onPosted={handlePosted}
                 onRoomsChanged={() => feedApi.getPublicRooms({ token }).then(setRooms).catch(() => {})} />
             </>
@@ -520,6 +525,8 @@ export default function Feed({ authUser, token, subjects = [], onOpenTab, onOpen
               )}
             </div>
           )}
+
+          {tab === "people" && <PeopleTab token={token} onOpenProfile={setProfileUserId} />}
 
           {tab === "groups" && (
             <GroupsTab

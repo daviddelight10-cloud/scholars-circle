@@ -55,3 +55,18 @@ export function getInbox() {
 export function markInboxRead() {
   return req("/api/arena/inbox/read", { method: "POST" });
 }
+
+export function nudgeStreakPair(pairId) {
+  return req("/api/arena/streakpair/nudge", { method: "POST", body: { pairId } });
+}
+
+// People — search, follow, follower/following lists
+export function searchPeople(q = "") {
+  return req(`/api/people?q=${encodeURIComponent(q)}`);
+}
+export function listPeople(type, userId = "me") {
+  return req(`/api/people/list?type=${type}&userId=${userId}`);
+}
+export function getPeopleCounts() {
+  return req("/api/people/counts");
+}

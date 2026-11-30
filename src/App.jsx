@@ -9189,7 +9189,7 @@ function App() {
       {tab === "arena" && (
         <ErrorBoundary>
           <Suspense fallback={<TabSkeleton />}>
-            <ArenaHub token={token} subjects={subjects} onBack={goBack} />
+            <ArenaHub token={token} subjects={subjects} onBack={goBack} onOpenTab={setTab} me={{ id: auth.user?.id, name: auth.user?.fullName || auth.user?.username || "You", avatar: auth.user?.avatar }} />
           </Suspense>
         </ErrorBoundary>
       )}

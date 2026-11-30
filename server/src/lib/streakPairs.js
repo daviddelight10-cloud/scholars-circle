@@ -7,6 +7,43 @@ const utcDay = (d = new Date()) => d.toISOString().slice(0, 10);
 const utcYesterday = () => utcDay(new Date(Date.now() - 86400000));
 
 // Canonical pair ordering keeps the unique constraint simple — lower id is A.
+// Shared-streak milestones: both partners are paid, the circle sees it.
+export const PACT_MILESTONES = [
+  { days: 3, xp: 20 },
+  { days: 7, xp: 50, badge: "pact_7" },
+  { days: 14, xp: 100 },
+  { days: 30, xp: 250, badge: "pact_30" },
+  { days: 60, xp: 500 },
+  { days: 100, xp: 1000 },
+];
+export const nextMilestone = (streak) => PACT_MILESTONES.find((m) => m.days > streak) || null;
+
+async function payMilestone(pair, finisherId, m) {
+  try {
+    const { addLeagueXP, awardBadge } = await import("./badges.js");
+    const { sendPushToUser } = await import("./pushSender.js");
+    const { postArenaActivity } = await import("./arenaFeed.js");
+    const ids = [pair.userAId, pair.userBId];
+    const users = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, username: true } });
+    const nameOf = (id) => users.find((u) => u.id === id)?.fullName || users.find((u) => u.id === id)?.username || "Your partner";
+    for (const id of ids) {
+      await prisma.userProgress.upsert({ where: { userId: id }, update: { xp: { increment: m.xp } }, create: { userId: id, xp: m.xp } });
+      await addLeagueXP(id, m.xp, { source: "pact", dedupeKey: `pact:${pair.id}:${m.days}:${id}` }).catch(() => {});
+      if (m.badge) await awardBadge(id, m.badge).catch(() => {});
+      const other = id === pair.userAId ? pair.userBId : pair.userAId;
+      sendPushToUser(id, {
+        title: `${m.days}-day pact with ${nameOf(other)} 🔥`,
+        body: `Both of you showed up ${m.days} days running — +${m.xp} XP each.`,
+        tag: `pact-milestone-${pair.id}`,
+        data: { tab: "arena" },
+      }, { category: "social", inbox: true }).catch(() => {});
+    }
+    await postArenaActivity(finisherId, `and ${nameOf(finisherId === pair.userAId ? pair.userBId : pair.userAId)} hit a ${m.days}-day streak pact 🔥`);
+  } catch (e) {
+    console.warn("[streakPairs] milestone failed:", e?.message);
+  }
+}
+
 export const canon = (x, y) => (x < y ? [x, y] : [y, x]);
 
 export async function findPair(a, b) {
@@ -62,6 +99,8 @@ export async function tickPairsForUser(userId) {
         }).catch(() => {});
       }
       await prisma.streakPair.update({ where: { id: p.id }, data });
+      const hit = data.streak && PACT_MILESTONES.find((m) => m.days === data.streak);
+      if (hit) payMilestone(p, userId, hit);
     }
   } catch (e) {
     console.warn("[streakPairs] tick failed:", e?.message);

@@ -558,6 +558,22 @@ export default function Dashboard({
   // null until fsrsStats resolves — never claim "0 items due" before data loads
   const dueCount = fsrsStats ? (fsrsStats.dueCount || 0) + bankDueCount : null;
 
+  // "Practice now" from the Arena pact / feed strip: opens today's review when
+  // something is due, otherwise My Space so there's always a way to study.
+  const [practiceAsked, setPracticeAsked] = useState(() => !!window.__sc_pending_practice);
+  useEffect(() => {
+    const ask = () => setPracticeAsked(true);
+    window.addEventListener("sc-practice-now", ask);
+    return () => window.removeEventListener("sc-practice-now", ask);
+  }, []);
+  useEffect(() => {
+    if (!practiceAsked || dueCount === null) return;
+    window.__sc_pending_practice = false;
+    setPracticeAsked(false);
+    if (dueCount > 0) { setReviewOpts(null); setShowDailyReview(true); }
+    else openResearchHub("space");
+  }, [practiceAsked, dueCount, openResearchHub]);
+
   const { moment, dismiss: dismissMoment } = useStreakMoment({
     userId: authUser?.id || authUser?.username,
     streak,

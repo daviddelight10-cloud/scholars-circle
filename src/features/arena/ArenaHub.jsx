@@ -10,6 +10,7 @@ import ArenaDuelSheet from "./ArenaDuelSheet.jsx";
 import { GoLiveSheet } from "../feed/Composer.jsx";
 import "./arena.css";
 import StreakPairCard from "./StreakPairCard.jsx";
+import { toast } from "../../components/Toast.jsx";
 
 function agoShort(ts) {
   const m = Math.max(0, Math.round((Date.now() - new Date(ts)) / 60000));
@@ -33,7 +34,7 @@ function timeLeft(deadline) {
  * Below the modes: who's live right now, open challenges from your groups,
  * and your own running daily.
  */
-export default function ArenaHub({ token, subjects, onBack }) {
+export default function ArenaHub({ token, subjects, onBack, onOpenTab, me }) {
   const navigate = useNavigate();
   const [summary, setSummary] = useState(null);
   const [err, setErr] = useState("");
@@ -130,7 +131,7 @@ export default function ArenaHub({ token, subjects, onBack }) {
         </section>
       )}
 
-      <StreakPairCard />
+      <StreakPairCard onOpenTab={onOpenTab} me={me} onToast={(m) => toast.info(m)} />
 
       {err && <div className="arena-err">{err}</div>}
 

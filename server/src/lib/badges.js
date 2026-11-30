@@ -44,6 +44,8 @@ export const BADGE_DEFS = [
   { key: "arena_podium", name: "Podium Finish", description: "Place top 3 in a daily challenge", icon: "🏅", category: "arena" },
   { key: "arena_streak_7", name: "Arena Regular", description: "Finish a daily challenge 7 days in a row", icon: "🔥", category: "arena" },
   { key: "crowd_pleaser", name: "Crowd Pleaser", description: "Your daily challenge was finished by 10 people", icon: "🎉", category: "arena" },
+  { key: "pact_7", name: "Pact Keeper", description: "Keep a streak pact alive for 7 days", icon: "🤝", category: "social" },
+  { key: "pact_30", name: "Unbreakable Bond", description: "Keep a streak pact alive for 30 days", icon: "💞", category: "social" },
   { key: "duel_flawless", name: "Untouchable", description: "Win a duel without a single miss", icon: "🛡️", category: "duel" },
 ];
 
