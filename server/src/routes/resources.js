@@ -7,6 +7,7 @@ import { aiRateLimit } from "../middleware/aiRateLimit.js";
 import multer from "multer";
 import path from "path";
 import { uploadFile, deleteFile } from "../lib/supabaseStorage.js";
+import { classifyResourceTags } from "../lib/classifyDocument.js";
 import { updateUniversalStreak } from "../lib/streak.js";
 import { fsrsRate, fsrsNewCard, intervalLabel, stateLabel, isMastered } from "../lib/fsrs.js";
 import { pptxToPdf } from "../lib/pptxToPdf.js";
@@ -2844,6 +2845,13 @@ router.post("/", requireAuth, upload.single("file"), async (req, res) => {
       },
     });
 
+    // Background: Layer-2 AI classification — reads the document's opening
+    // text and tags it (past-question / cat1 / lecture…) when the user
+    // didn't tag it themselves. Fire-and-forget: never affects the upload.
+    if ((resource.tags || []).length === 0) {
+      classifyResourceTags(resource.id).catch(() => {});
+    }
+
     // Background: auto-match document to curriculum topics if a skeleton exists
     const uploadCourseCode = resource.subject || folder?.courseCode;
     if (uploadCourseCode) {
@@ -3105,7 +3113,7 @@ router.patch("/:id", requireAuth, async (req, res) => {
       data: {
         ...(title && { title }),
         ...(subject && { subject }),
-        ...(parsedTags !== undefined && { tags: parsedTags }),
+        ...(parsedTags !== undefined && { tags: parsedTags, tagsAutoApplied: false }),
         ...(section !== undefined && { section: typeof section === "string" && section.trim() ? section.trim().slice(0, 60) : null }),
         ...(description !== undefined && { description }),
         ...(isPremium !== undefined && { isPremium: isPremium === "true" }),

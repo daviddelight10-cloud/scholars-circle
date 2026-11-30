@@ -52,7 +52,7 @@ export function getGeminiLiveWsOptions() {
   };
 }
 
-async function downloadFile(url) {
+export async function downloadFile(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Failed to download file: ${res.status}`);
   const arrayBuffer = await res.arrayBuffer();
@@ -105,6 +105,12 @@ async function extractTxtText(buffer) {
 
 export async function extractTextFromFile(fileUrl, mimeType, fileName) {
   const buffer = await downloadFile(fileUrl);
+  return extractTextFromBuffer(buffer, mimeType, fileName);
+}
+
+// Buffer-based variant — callers that already hold the bytes (e.g. the
+// upload-time classifier, which also hashes them) skip the second download.
+export async function extractTextFromBuffer(buffer, mimeType, fileName) {
   const ext = (fileName || "").toLowerCase().split(".").pop() || "";
   const type = mimeType || "";
 

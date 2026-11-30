@@ -1563,6 +1563,7 @@ model Resource {
   courseCode  String?
   tags        String[] @default([])
   section     String?  // named group inside the folder — null = Unsorted
+  tagsAutoApplied Boolean @default(false) // Layer-2 AI classifier wrote these tags — drives the Auto-organized hint
   universityId String?
   university  University? @relation(fields: [universityId], references: [id], onDelete: SetNull)
   folderId    String?
@@ -2639,4 +2640,14 @@ model ClassTestAttempt {
 
   @@unique([testId, userId])
   @@index([userId])
+}
+
+// Cache of AI document classifications keyed by file content — re-uploads of
+// the same file (rampant in this market) are free lookups, not new AI calls.
+model TagClassification {
+  contentHash    String   @id
+  tags           String[] @default([])
+  confidence     Float    @default(0)
+  isPastQuestion Boolean  @default(false)
+  createdAt      DateTime @default(now())
 }

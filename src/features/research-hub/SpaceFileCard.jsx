@@ -139,6 +139,7 @@ export default function SpaceFileCard({
         <div className="sp-row-meta">
           {Array.isArray(file.tags) && file.tags.length > 0 && (
             <>
+              {file.tagsAutoApplied && <span className="sp-tag sp-tag-auto" title="Tagged automatically from the document's content">✨</span>}
               {file.tags.slice(0, 2).map((t) => (
                 <span key={t} className={`sp-tag${t === "past-question" || t === "exam" ? " sp-tag-hot" : ""}`}>{t}</span>
               ))}

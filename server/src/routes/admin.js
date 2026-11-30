@@ -6,6 +6,7 @@ import { sendPushToUsers, isPushConfigured } from "../lib/pushSender.js";
 import { logSecurityEvent } from "../lib/logger.js";
 import { invalidatePremium } from "../lib/premium.js";
 import { deleteFile } from "../lib/supabaseStorage.js";
+import { classifyResourceTags } from "../lib/classifyDocument.js";
 
 const router = express.Router();
 
@@ -29,6 +30,43 @@ const PLAN_LABELS = { days3: "3 Days", week1: "1 Week", week2: "2 Weeks", month1
 const PLAN_MONTHLY = { days3: 7000, week1: 5143, month1: 4400, semester: 3833 };
 
 const admin = [requireAuth, requireRole("TEACHER")];
+
+// POST /api/admin/backfill-tags — classify existing untagged documents in
+// small batches (default 20 per call). Caller repeats until remaining = 0.
+// Each file costs one small AI call unless its content was classified before.
+router.post("/backfill-tags", ...admin, async (req, res) => {
+  try {
+    const limit = Math.min(50, Math.max(1, parseInt(req.body?.limit, 10) || 20));
+    const candidates = await prisma.resource.findMany({
+      where: {
+        tags: { isEmpty: true },
+        fileUrl: { not: null },
+        contentType: { in: ["pdf", "docx", "pptx", "doc", "txt"] },
+      },
+      select: { id: true },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    });
+    const remaining = await prisma.resource.count({
+      where: {
+        tags: { isEmpty: true },
+        fileUrl: { not: null },
+        contentType: { in: ["pdf", "docx", "pptx", "doc", "txt"] },
+      },
+    });
+    const counts = { tagged: 0, cached: 0, skipped: 0, failed: 0 };
+    // Sequential: keeps memory flat and rate limits gentle — this is a
+    // background maintenance job, not a hot path.
+    for (const c of candidates) {
+      const outcome = await classifyResourceTags(c.id);
+      counts[outcome] = (counts[outcome] || 0) + 1;
+    }
+    res.json({ processed: candidates.length, remaining: Math.max(0, remaining - candidates.length), ...counts });
+  } catch (error) {
+    console.error("Backfill tags error:", error);
+    res.status(500).json({ error: "Backfill failed" });
+  }
+});
 
 function dayKey(d) {
   return new Date(d).toDateString();
