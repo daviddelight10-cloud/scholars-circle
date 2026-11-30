@@ -1298,3 +1298,11 @@ html[data-theme="light"] .hm-sess-dot { background: #B4530E; box-shadow: 0 0 0 3
 /* Weekly league context lines in the study circle */
 .hm-cs-sub { margin: 2px 0 8px; font-family: var(--hm-font-mono); font-size: 10.5px; color: var(--hm-faint); }
 .hm-cs-foot { margin-top: 10px; font-size: 11px; color: var(--hm-faint); text-align: center; }
+
+/* ── Momentum mirror hero ─────────────────────────────────────────────── */
+.hm-streakline { font-size: 12px; font-weight: 700; color: rgba(255,200,87,0.95); margin-top: 6px; }
+.hm-strip { display: flex; gap: 4px; margin-top: 10px; }
+.hm-cell { width: 16px; height: 16px; border-radius: 5px; background: #F5A623; border: 1px solid rgba(255,255,255,0.08); }
+.hm-cell.today { outline: 1.5px solid rgba(255,200,87,0.8); outline-offset: 1px; }
+.hm-proof { margin-top: 8px; font-size: 12.5px; color: var(--hm-dim, rgba(255,255,255,0.65)); }
+.hm-proof b { color: var(--hm-text, #fff); }

@@ -1392,8 +1392,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
   // All MCQ practice now runs through StreakSurvival — one engine for due
   // review, weak-topic drills and folder practice-all.
   const startSpacedReview = useCallback((subject, resourceIds) => {
-    if (!guardSurvivalCooldown()) return;
-    setSessionMode({ type: "dueItems", subject, resourceIds });
+    setSessionMode({ type: "dueItems", subject, resourceIds, recall: true });
   }, [guardSurvivalCooldown]);
 
   const startAdaptiveDrill = useCallback((subject, resourceIds) => {
@@ -2243,7 +2242,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
 
   if (sessionMode) {
     if (sessionMode.type === "dueItems") {
-      return <DueItemsSession subject={sessionMode.subject} resourceIds={sessionMode.resourceIds} weakFirst={sessionMode.weakFirst} onBack={handleSessionComplete} onStreakUpdate={handleStreakUpdate} onXpUpdate={handleXpUpdate} />;
+      return <DueItemsSession subject={sessionMode.subject} resourceIds={sessionMode.resourceIds} weakFirst={sessionMode.weakFirst} recall={sessionMode.recall} onBack={handleSessionComplete} onStreakUpdate={handleStreakUpdate} onXpUpdate={handleXpUpdate} />;
     }
     if (sessionMode.type === "items") {
       return <StreakSurvival items={sessionMode.items} mode="practice" onBack={handleSessionComplete} onStreakUpdate={handleStreakUpdate} onXpUpdate={handleXpUpdate} />;
@@ -3129,7 +3128,7 @@ function FabAction({ icon, label, subtitle, onClick }) {
 
 // Resolves due MCQ items (spaced review / adaptive drill both collapse into
 // this) then hands them to StreakSurvival in practice mode — one engine.
-function DueItemsSession({ subject, resourceIds, weakFirst, onBack, onStreakUpdate, onXpUpdate }) {
+function DueItemsSession({ subject, resourceIds, weakFirst, recall, onBack, onStreakUpdate, onXpUpdate }) {
   const [items, setItems] = useState(null); // null=loading, []=empty
   const [failed, setFailed] = useState(false);
 
@@ -3176,7 +3175,7 @@ function DueItemsSession({ subject, resourceIds, weakFirst, onBack, onStreakUpda
       </div>
     );
   }
-  return <StreakSurvival items={items} mode="practice" onBack={onBack} onStreakUpdate={onStreakUpdate} onXpUpdate={onXpUpdate} />;
+  return <StreakSurvival items={items} mode="practice" heartsExempt={!!recall} onBack={onBack} onStreakUpdate={onStreakUpdate} onXpUpdate={onXpUpdate} />;
 }
 
 import { API_BASE } from "../../lib/constants";

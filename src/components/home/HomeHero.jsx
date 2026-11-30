@@ -1,7 +1,16 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import HIcon from "./HIcon.jsx";
-import { MaterialsSheet, Sheet, SheetHead } from "./HomeSheets.jsx";
+import { API_BASE } from "../../lib/constants";
 import { examKeyOf, daysUntil, needPerDay } from "../../hooks/useReviewPlan.js";
+
+function getAuthHeaders() {
+  try {
+    const authData = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}");
+    return { "Content-Type": "application/json", Authorization: `Bearer ${authData.authToken}` };
+  } catch {
+    return { "Content-Type": "application/json" };
+  }
+}
 
 const RING_C = 138.2; // 2πr for r=22
 const SCOPE_KEY = "sc_home_review_scope";
@@ -30,155 +39,114 @@ const Chevron = () => (
   <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
 );
 
-// Returning-user hero: real FSRS stats, course (folder) scope, session size,
-// expandable stat details and an exam countdown.
-function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs, onStartDaily, onOpenPlan }) {
-  const [scope, setScope] = useState(() => lsGet(SCOPE_KEY) || "all");
-  const [size, setSize] = useState(() => { const n = parseInt(lsGet(SIZE_KEY), 10); return n > 0 ? n : null; });
-  const [picked, setPicked] = useState(() => { try { const v = JSON.parse(lsGet(MATS_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } });
-  const [matsOpen, setMatsOpen] = useState(false);
-  const [optsOpen, setOptsOpen] = useState(false);
-  const setPick = (ids) => { setPicked(ids); lsSet(MATS_KEY, JSON.stringify(ids)); };
+// Returning-user hero: the momentum mirror. Home answers "how am I doing?",
+// My Space answers "what should I do?" — configuration lives there, not here.
+function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs, onOpenSpace, onOpenPlan }) {
+  const [week, setWeek] = useState(null);
+  useEffect(() => {
+    let dead = false;
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/resources/fsrs/analytics?days=7`, { headers: getAuthHeaders() });
+        if (res.ok && !dead) setWeek(await res.json());
+      } catch {}
+    })();
+    return () => { dead = true; };
+  }, []);
 
-  const list = useMemo(() => folders || [], [folders]);
-  const hasList = list.length > 0;
-  const fallback = !!list[0]?._fallback; // subject-based list: no per-folder scoping
-  const hasFolders = hasList && !fallback;
-  const folder = hasFolders && scope !== "all" ? list.find((f) => f.key === scope) || null : null;
-  const effScope = folder ? folder.key : "all";
-
+  const reduced = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false, []);
   const goal = fsrsStats?.dailyGoal || 20;
   const done = fsrsStats?.reviewedToday || 0;
   const ringPct = goal > 0 ? Math.min(1, done / goal) : 0;
-  const reduced = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false, []);
 
-  const a = useMemo(() => {
-    if (hasFolders) {
-      const src = folder ? [folder] : list;
-      const t = { due: 0, total: 0, m: 0, l: 0, r: 0, mats: 0 };
-      for (const f of src) {
-        t.due += f.due; t.total += f.total; t.m += f.mastered; t.l += f.learning;
-        t.r += f.retention * f.total; t.mats += f.materialCount;
-      }
-      return { due: t.due + (folder ? 0 : bankDueCount || 0), total: t.total, m: t.m, l: t.l, ret: t.total ? (t.r / t.total) * 100 : 100, mats: t.mats };
+  const list = useMemo(() => (Array.isArray(folders) ? folders : []).filter((f) => f && f.total > 0), [folders]);
+  const due = list.reduce((sum, f) => sum + (f.due || 0), 0) + (bankDueCount || 0);
+  const hasData = list.length > 0 || (fsrsStats?.totalItems || 0) > 0;
+  const fallbackDue = (fsrsStats?.dueCount || 0) + (bankDueCount || 0);
+  const shownDue = list.length ? due : fallbackDue;
+
+  // Streak framing — at stake when today is untouched, alive otherwise.
+  const streak = fsrsStats?.streak || 0;
+  const streakLine = streak > 0
+    ? done > 0
+      ? `🔥 ${streak}-day streak — safe for today`
+      : `🔥 ${streak}-day streak — one session keeps it alive`
+    : null;
+
+  // 7-day activity strip — intensity by review count, today last.
+  const strip = useMemo(() => {
+    const days = [];
+    const now = Date.now();
+    const keys = [];
+    for (let d = 6; d >= 0; d--) keys.push(new Date(now - d * 86400000).toISOString().slice(0, 10));
+    const counts = keys.map((k) => week?.dailyReviews?.[k] ?? null);
+    const max = Math.max(1, ...counts.map((c) => c || 0));
+    return keys.map((k, i) => ({
+      key: k,
+      count: counts[i],
+      today: i === keys.length - 1,
+      intensity: counts[i] == null ? 0 : Math.min(1, (counts[i] || 0) / max),
+    }));
+  }, [week]);
+
+  const weekTotal = useMemo(() => {
+    if (!week?.dailyReviews) return 0;
+    return strip.reduce((sum, d) => sum + (d.count || 0), 0);
+  }, [week, strip]);
+
+  // Mastery pull — the course closest to done is the finish line in sight.
+  const masteryPull = useMemo(() => {
+    let best = null;
+    for (const f of list) {
+      if (!f.total || !f.mastered) continue;
+      const pct = f.mastered / f.total;
+      const left = f.total - f.mastered;
+      if (pct >= 1 || left <= 0) continue;
+      if (!best || pct > best.pct) best = { name: f.folderName, left, pct };
     }
-    return {
-      due: (fsrsStats?.dueCount || 0) + (bankDueCount || 0),
-      total: fsrsStats?.totalItems || 0,
-      m: fsrsStats?.masteredCount || 0,
-      l: fsrsStats?.learningCount || 0,
-      ret: fsrsStats?.avgRetrievability != null ? fsrsStats.avgRetrievability * 100 : 100,
-      mats: null,
-    };
-  }, [hasFolders, folder, list, bankDueCount, fsrsStats]);
+    return best && best.pct >= 0.3 ? best : null;
+  }, [list]);
 
-  // Materials the user hand-picked (within the current course scope).
-  const scopeMats = useMemo(
-    () => (folder ? [folder] : list).flatMap((f) => (f.materials || []).filter((m) => m.id).map((m) => ({ ...m, folderName: f.folderName }))),
-    [folder, list],
-  );
-  const pickedMats = useMemo(() => {
-    if (!hasFolders) return [];
-    const s = new Set(picked);
-    return scopeMats.filter((m) => s.has(m.id));
-  }, [picked, scopeMats, hasFolders]);
-  const picks = pickedMats.length > 0;
-  const pickDue = pickedMats.reduce((s, m) => s + m.due, 0);
-  const pickTotal = pickedMats.reduce((s, m) => s + m.total, 0);
-  const shownDue = picks ? pickDue : a.due;
-  const avail = picks ? pickTotal : a.due;
-
-  // Session length — three plain choices instead of a stepper.
-  const toGoal = Math.max(goal - done, 0);
-  const sizeOpts = useMemo(() => {
-    const opts = [];
-    const push = (m, label) => { if (m >= 1 && !opts.some((o) => o.n === m)) opts.push({ n: m, label }); };
-    if (avail > 0) push(Math.min(10, avail), "Quick");
-    if (toGoal > 0 && toGoal < avail) push(toGoal, "Daily goal");
-    if (avail > 0) push(avail, "Everything due");
-    return opts;
-  }, [avail, toGoal]);
-  const n = avail <= 0 ? 0
-    : size != null ? Math.min(size, avail)
-    : (sizeOpts.find((o) => o.label === "Daily goal")?.n ?? sizeOpts[0]?.n ?? 0);
-
-  const pick = (key) => { setScope(key); lsSet(SCOPE_KEY, key); };
-
-  const chips = useMemo(() => {
-    const day = (f) => { const iso = prefs?.[examKeyOf(f)]; const d = iso ? daysUntil(iso) : null; return d != null && d >= 0 ? d : 9999; };
-    return [...list].sort((x, y) => day(x) - day(y) || y.due - x.due);
+  // Exam urgency — nearest upcoming exam across folders.
+  const examInfo = useMemo(() => {
+    let best = null;
+    for (const f of list) {
+      const iso = prefs?.[examKeyOf(f)];
+      const d = iso ? daysUntil(iso) : null;
+      if (d != null && d >= 0 && (!best || d < best.days)) best = { folder: f, days: d };
+    }
+    return best;
   }, [list, prefs]);
 
-  // Exam banner: the selected folder, else the nearest upcoming exam.
-  const examFolder = useMemo(() => {
-    if (folder) return folder;
-    return chips.find((f) => { const iso = prefs?.[examKeyOf(f)]; return iso && daysUntil(iso) >= 0; }) || null;
-  }, [folder, chips, prefs]);
-  const examIso = examFolder ? prefs?.[examKeyOf(examFolder)] : null;
-  const examDays = examIso ? daysUntil(examIso) : null;
-  const examLive = examDays != null && examDays >= 0;
-
   const idle = done < goal && shownDue > 0;
-  const examNeed = examLive ? needPerDay(examFolder, examDays) : 0;
-
-  // Mastery context — one adaptive line that ties today's review to the
-  // finish line: the scoped course, else whichever course is closest to
-  // complete mastery. Celebration states live elsewhere; this is the pull.
-  const masteryNudge = useMemo(() => {
-    if (!hasFolders) return null;
-    const cands = (folder ? [folder] : list).filter((f) => f.total > 0 && f.mastered < f.total);
-    if (!cands.length) return null;
-    const f = [...cands].sort((x, y) => (y.mastered / y.total) - (x.mastered / x.total))[0];
-    const remaining = f.total - f.mastered;
-    const pct = Math.round((f.mastered / f.total) * 100);
-    if (remaining <= 12) return { icon: "🔥", text: `${remaining} card${remaining === 1 ? "" : "s"} from mastering ${f.folderName}` };
-    if (pct >= 30) return { icon: "📈", text: `Continue mastering ${f.folderName} · ${pct}% there` };
-    if ((f.learning || 0) > 0) return { icon: "🌱", text: `${f.folderName} — building memory · ${pct}% mastered` };
-    return { icon: "📚", text: `${f.folderName} — ${f.total} cards waiting to be learned` };
-  }, [hasFolders, folder, list]);
-
-  // One glance, one button: the CTA carries at most one piece of motivation
-  // copy — the streak when it is at stake, else the goal-reaching note.
-  const ctaSmall = shownDue <= 0
-    ? (picks && avail > 0 ? "Nothing due · extra practice" : null)
-    : done === 0 && (fsrsStats?.streak || 0) > 0
-      ? `keep your ${fsrsStats.streak}-day streak`
-      : toGoal > 0 && n >= toGoal ? "reaches today's goal" : null;
-
-  const sessScope = picks ? `${pickedMats.length} material${pickedMats.length === 1 ? "" : "s"}` : folder ? folder.folderName : "All courses";
-
-  const start = () => onStartDaily?.(picks
-    ? { folder: "__all__", resources: pickedMats.map((m) => m.id), practice: true, size: n || undefined }
-    : { folder: effScope === "all" ? "__all__" : effScope, size: n || undefined });
 
   return (
-    <>
     <div className={`hm-hero${idle ? " idle" : ""}`}>
       <div className="hm-hero-glow" aria-hidden="true" />
       <div className="hm-hero-top">
         <div>
           <div className="hm-tag"><span className="hm-dot" />TODAY</div>
-          <div className="hm-due">
-            {shownDue > 0 ? (
-              <>
-                <div className="hm-num" aria-live="polite">{shownDue.toLocaleString()}</div>
-                <div className="hm-duecol">
-                  <div className="hm-cap">cards due{n > 0 ? ` · ${mins(n)}` : ""}</div>
-                  {masteryNudge && <div className="hm-nudge">{masteryNudge.icon} {masteryNudge.text}</div>}
-                </div>
-              </>
-            ) : (
-              <div className="hm-cap">
-                <b className="hm-caught">All caught up</b>
-                <span className="hm-backlog">
-                  {picks ? `${pickTotal.toLocaleString()} cards to practise ahead` : fsrsStats?.nextDueAt ? `next item in ${relIn(fsrsStats.nextDueAt)}` : `${a.total.toLocaleString()} items in deck`}
-                </span>
-                {masteryNudge && <div className="hm-nudge">{masteryNudge.icon} {masteryNudge.text}</div>}
-              </div>
-            )}
+          {streakLine && <div className="hm-streakline">{streakLine}</div>}
+          <div className="hm-strip" role="img" aria-label="Reviews per day, last 7 days">
+            {strip.map((d) => (
+              <span
+                key={d.key}
+                className={`hm-cell${d.today ? " today" : ""}`}
+                title={d.count == null ? "" : `${d.count} reviewed`}
+                style={{ opacity: d.count == null ? 0.25 : 0.25 + d.intensity * 0.75 }}
+              />
+            ))}
           </div>
+          <div className="hm-proof">
+            {weekTotal > 0
+              ? <><b>{weekTotal}</b> reviewed this week{week?.masteredThisPeriod ? <> · <b>{week.masteredThisPeriod}</b> mastered</> : null}</>
+              : done > 0 ? <><b>{done}</b> reviewed today</> : "Your week starts here"}
+          </div>
+          {masteryPull && (
+            <div className="hm-nudge">🏁 {masteryPull.name} — <b>{masteryPull.left}</b> card{masteryPull.left === 1 ? "" : "s"} from full mastery</div>
+          )}
         </div>
-        <button className={`hm-ring${done >= goal ? " done" : ""}`} onClick={() => onOpenPlan?.(null)} aria-label={`Daily goal: ${done} of ${goal} reviewed today. Tap to change your goal`}>
+        <button className={`hm-ring${done >= goal ? " done" : ""}`} onClick={() => onOpenPlan?.(null)} aria-label={`Daily goal: ${done} of ${goal} reviewed today`}>
           <svg width="58" height="58" viewBox="0 0 54 54" aria-hidden="true">
             <circle cx="27" cy="27" r="22" fill="none" stroke="rgba(255,255,255,.14)" strokeWidth="5" />
             <circle className="hm-ring-arc" cx="27" cy="27" r="22" fill="none" stroke={done >= goal ? "#3DDC97" : "url(#hm-grad)"} strokeWidth="5" strokeLinecap="round" strokeDasharray={RING_C} strokeDashoffset={RING_C * (1 - ringPct)} style={{ transition: "stroke-dashoffset .6s" }} />
@@ -193,100 +161,30 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
         </button>
       </div>
 
-      {hasList && (
-        <button className="hm-exam" onClick={() => onOpenPlan?.(examFolder ? examKeyOf(examFolder) : null)} aria-label="Study plan. Tap to edit exam dates and daily goal">
+      {examInfo && (
+        <button className="hm-exam" onClick={() => onOpenPlan?.(examKeyOf(examInfo.folder))} aria-label="Study plan">
           <CalIcon />
           <div className="hm-exam-t">
-            {examLive ? (
-              <>
-                <b>{examFolder.folderName} exam {examDays === 0 ? "today" : examDays === 1 ? "tomorrow" : `in ${examDays} days`}</b>
-                <span className={goal >= examNeed ? "" : "warn"}>{goal >= examNeed ? "You're on track" : `Aim for ~${examNeed}/day`}</span>
-              </>
-            ) : (
-              <>
-                <b>{folder ? `Set an exam date for ${folder.folderName}` : examIso ? "Exam date passed" : "Set an exam date"}</b>
-                <span>We'll plan your reviews around it</span>
-              </>
-            )}
+            <b>{examInfo.folder.folderName} exam {examInfo.days === 0 ? "today" : examInfo.days === 1 ? "tomorrow" : `in ${examInfo.days} days`}</b>
+            <span>{examInfo.days <= 3 ? "Final stretch — every review counts double" : "Your reviews are already building toward it"}</span>
           </div>
-          {examLive && examDays > 0 && (
+          {examInfo.days > 0 && (
             <div className="hm-exam-r" aria-hidden="true">
-              <b>{examDays}</b>
-              <small>{examDays === 1 ? "day" : "days"}</small>
-              <i><u style={{ width: `${Math.max(6, (1 - Math.min(examDays, 30) / 30) * 100)}%` }} /></i>
+              <b>{examInfo.days}</b>
+              <small>{examInfo.days === 1 ? "day" : "days"}</small>
+              <i><u style={{ width: `${Math.max(6, (1 - Math.min(examInfo.days, 30) / 30) * 100)}%` }} /></i>
             </div>
           )}
         </button>
       )}
 
       <div className="hm-act">
-        <button className={`hm-cta${idle ? " idle" : ""}`} onClick={start} disabled={avail <= 0}>
-          <span>{shownDue > 0 ? (picks ? "Start practice" : "Start review") : picks && avail > 0 ? "Practice ahead" : "All caught up"}</span>
-          {ctaSmall && <small>{ctaSmall}</small>}
+        <button className={`hm-cta${idle ? " idle" : ""}`} onClick={() => onOpenSpace?.()}>
+          <span>{shownDue > 0 ? `Review ${shownDue.toLocaleString()} due in My Space` : "Practice in My Space"}</span>
+          <small>{shownDue > 0 ? "memory fades fast — catch it today" : "pick any file and dive in"}</small>
         </button>
       </div>
-
-      {done > 0 && done >= goal && shownDue > 0 && (
-        <div className="hm-goalmsg" role="status">Daily goal reached. Anything more is a bonus round.</div>
-      )}
-
-      <button className="hm-sess" onClick={() => setOptsOpen(true)}>
-        <span className="hm-sess-t"><b>{sessScope}</b></span>
-        <span className="hm-sess-c">
-          {(picks || !!folder) && <i className="hm-sess-dot" aria-label="Custom selection active" />}
-          Customise <Chevron />
-        </span>
-      </button>
     </div>
-
-      {/* Sheets live outside .hm-hero — its idle heartbeat animates
-          transform, which would trap position:fixed children inside it */}
-      <Sheet open={optsOpen} onClose={() => setOptsOpen(false)}>
-        <SheetHead title="Review options" onClose={() => setOptsOpen(false)} />
-        {foldersLoading && (
-          <div className="hm-pick hm-pick-skel" aria-hidden="true"><i /><i /><i /></div>
-        )}
-        {hasFolders && chips.length > 0 && (
-          <>
-            <p className="hm-sh-sub">What to review</p>
-            <div className="hm-pick" role="radiogroup" aria-label="Choose a course to review">
-              {[{ key: "all", folderName: "All courses", due: list.reduce((s, f) => s + f.due, 0) + (bankDueCount || 0) }, ...chips].map((c) => (
-                <button key={c.key} className={`hm-cc${c.due === 0 ? " zero" : ""}`} role="radio" aria-checked={c.key === effScope} onClick={() => pick(c.key)}>
-                  <span className="hm-cc-n">{c.folderName}</span>
-                  <em>{c.due === 0 ? <CheckIcon /> : c.due}</em>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-        {hasFolders && scopeMats.length > 0 && (
-          <div className="hm-mpick">
-            <button className={`hm-mpick-b${picks ? " on" : ""}`} onClick={() => setMatsOpen(true)} aria-haspopup="dialog">
-              <span>{picks ? `${pickedMats.length} material${pickedMats.length === 1 ? "" : "s"} selected` : "Choose materials to practise"}</span>
-              <em>{picks ? `${pickDue} due` : `${scopeMats.length}`}</em>
-            </button>
-            {picks && <button className="hm-mpick-x" onClick={() => setPick([])} aria-label="Clear selected materials">Clear</button>}
-          </div>
-        )}
-        {sizeOpts.length > 0 && (
-          <>
-            <p className="hm-sh-sub">Session length</p>
-            <div className="hm-pick" role="radiogroup" aria-label="Cards in this session">
-              {sizeOpts.map((o) => (
-                <button key={o.label} className="hm-cc" role="radio" aria-checked={n === o.n} onClick={() => { setSize(o.n); lsSet(SIZE_KEY, o.n); }}>
-                  <span className="hm-cc-n">{o.label}</span>
-                  <em>{o.n}</em>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-        <button className="hm-cta hm-cta-solo" style={{ marginTop: 16 }} onClick={() => { setOptsOpen(false); start(); }} disabled={avail <= 0}>
-          Start review{n > 0 ? ` · ${n} cards` : ""}
-        </button>
-      </Sheet>
-      <MaterialsSheet open={matsOpen} onClose={() => setMatsOpen(false)} materials={scopeMats} selected={pickedMats.map((m) => m.id)} onChange={setPick} />
-    </>
   );
 }
 

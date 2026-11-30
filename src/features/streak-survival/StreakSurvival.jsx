@@ -141,7 +141,7 @@ function isTypeable(text) {
   return !/\bof the above\b|^(both|neither|all|none)\b|^[a-d]\s*(and|or)\s*[a-d]\b/i.test(t);
 }
 
-export default function StreakSurvival({ resource, items, mode: forcedMode, snapshot = false, onBack, onQuizComplete, onStreakUpdate, onXpUpdate }) {
+export default function StreakSurvival({ resource, items, mode: forcedMode, snapshot = false, onBack, onQuizComplete, onStreakUpdate, onXpUpdate, heartsExempt = false }) {
   // ── Save ──
   const [save, setSave] = useState(() => { tickDay(); return { ...loadSave() }; });
   const bump = useCallback(() => setSave({ ...loadSave() }), []);
@@ -386,9 +386,11 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     if (startedRef.current || bank.length === 0) return;
     startedRef.current = true;
     if (isDaily) {
-      // Daily review respects the same hearts wall — no free-tier bypass.
-      const ms = survivalCooldownRemaining();
-      const exhausted = !snapshot && freeTierPhase() === 'free' && freeHeartsLeft() <= 0;
+      // Recall sessions (heartsExempt) are memory maintenance, not a game —
+      // they bypass the hearts wall entirely. Blocking spaced repetition
+      // behind the game economy punishes exactly the behavior it should reward.
+      const ms = heartsExempt ? 0 : survivalCooldownRemaining();
+      const exhausted = !heartsExempt && !snapshot && freeTierPhase() === 'free' && freeHeartsLeft() <= 0;
       if (ms > 0 || exhausted) {
         const rem = ms > 0 ? ms : triggerSurvivalCooldown();
         if (rem > 0) setCooldownMs(rem);

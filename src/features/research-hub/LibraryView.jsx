@@ -256,6 +256,22 @@ export default function LibraryView({
         )}
       </div>
 
+      {/* Due recall banner — the momentum the home hero promised, delivered
+          at the moment of intent. Leads the eye straight to what memory
+          science says matters today. */}
+      {reviewSpaces.length > 0 && !search && (
+        <button type="button" className="smv-recall-banner" onClick={() => setSmartView("review")}>
+          <span className="smv-recall-icon">⏰</span>
+          <span className="smv-recall-text">
+            <b>{reviewSpaces.reduce((a, s) => a + s.due, 0)} cards due for recall</b>
+            <span>
+              across {reviewSpaces.length} space{reviewSpaces.length === 1 ? "" : "s"} — catch them now and they stick for weeks
+            </span>
+          </span>
+          <span className="smv-recall-cta">Review ›</span>
+        </button>
+      )}
+
       {/* Smart views — cross-space shortcuts. Each chip renders only when it
           has content: zero clutter for new users. */}
       {(pastqResources.length > 0 || reviewSpaces.length > 0 || weekResources.length > 0) && !search && (
