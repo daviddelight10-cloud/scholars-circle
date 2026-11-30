@@ -89,6 +89,7 @@ export default function SpaceFileCard({
   mcqProgress,
   index = 0,
   isPinned = false,
+  dueCount = 0,
   onTogglePin,
   onEditTags,
   onMoveSection,
@@ -137,6 +138,12 @@ export default function SpaceFileCard({
           {isBookmarked && <span className="sp-row-flag" aria-label="Bookmarked">{IC.bookmark}</span>}
         </div>
         <div className="sp-row-meta">
+          {dueCount > 0 && (
+            <>
+              <span className="sp-due" title={dueCount + " question" + (dueCount === 1 ? "" : "s") + " due for review"}>⏰ {dueCount} due</span>
+              <span>·</span>
+            </>
+          )}
           {Array.isArray(file.tags) && file.tags.length > 0 && (
             <>
               {file.tagsAutoApplied && <span className="sp-tag sp-tag-auto" title="Tagged automatically from the document's content">✨</span>}

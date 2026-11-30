@@ -21,7 +21,7 @@ export default function FolderDetailView({
   onGuidedStudy, onDeleteResource, canDeleteFile, preparingStudy, onRenameResource, onMoveResource,
   onGoLive, goingLive, onSetCourseCode, onJoinLive,
   onBatchMove, onBatchDelete, onSaveTags,
-  onMoveToSection, onRenameSection, onDeleteSection,
+  onMoveToSection, onRenameSection, onDeleteSection, dueByResource = {},
 }) {
   const [sheetFile, setSheetFile] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -422,6 +422,16 @@ export default function FolderDetailView({
         {/* Files grid — flat until the folder gains sections, then grouped
             under collapsible headers (Unsorted always last, always starts open) */}
         {tab !== "topics" && (() => {
+          // Due cards for this file: review items key off the MCQ variant
+          // resource, not the source document — so check both the file's own
+          // id and every nested variant id.
+          const dueFor = (file) => {
+            let n = dueByResource[file.id] || 0;
+            for (const v of Object.values(file.variants || {})) {
+              if (v?.id) n += dueByResource[v.id] || 0;
+            }
+            return n;
+          };
           const renderFile = (file, i) => (
             <SpaceFileCard
               key={file.id}
@@ -438,6 +448,7 @@ export default function FolderDetailView({
               mcqProgress={mcqProgress}
               index={i}
               isPinned={pins.includes(file.id)}
+              dueCount={dueFor(file)}
               onEditTags={(f) => setTagTarget([f])}
               onTogglePin={handleTogglePin}
               onMoveSection={(f) => setSectionTarget([f])}
@@ -587,7 +598,7 @@ export default function FolderDetailView({
         <div className="sp-selbar" role="toolbar" aria-label="Selection actions">
           {confirmingDelete ? (
             <>
-              <span className="sp-selbar-count">Delete {selected.size} file{selected.size === 1 ? "" : "s"}?</span>
+              <span className="sp-selbar-count danger-t">Delete {selected.size}?</span>
               <button
                 className="sp-selbar-btn danger"
                 onClick={() => { onBatchDelete?.([...selected]); exitSelection(); }}
@@ -598,7 +609,7 @@ export default function FolderDetailView({
             </>
           ) : (
             <>
-              <span className="sp-selbar-count">{selected.size} selected</span>
+              <span className="sp-selbar-count">{selected.size}</span>
               <button
                 className="sp-selbar-btn"
                 disabled={!selected.size}
@@ -628,12 +639,12 @@ export default function FolderDetailView({
                 🗑 Delete
               </button>
               <button
-                className="sp-selbar-btn"
+                className="sp-selbar-btn edge"
                 onClick={() => setSelected((prev) => new Set(prev && prev.size === files.length ? [] : files.map((f) => f.id)))}
               >
                 {selected.size === files.length ? "None" : "All"}
               </button>
-              <button className="sp-selbar-btn" onClick={exitSelection}>Done</button>
+              <button className="sp-selbar-btn edge" onClick={exitSelection} aria-label="Done selecting">✕</button>
             </>
           )}
         </div>

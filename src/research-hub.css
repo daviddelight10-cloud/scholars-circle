@@ -3687,12 +3687,17 @@ html[data-theme="light"] .gm-lock { background: #FBE9C4; border-color: rgba(160,
 .sp-row-selected { outline: 1.5px solid rgba(245,166,35,0.6); outline-offset: -1.5px; border-radius: inherit; }
 .sp-sel-check { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; border: 1.5px solid var(--hub-border, var(--c-2a2f4a)); color: transparent; font-size: 13px; font-weight: 800; align-self: center; }
 .sp-sel-check.on { background: #F5A623; border-color: #F5A623; color: #1A1300; }
-.sp-selbar { position: fixed; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); z-index: 1001; display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 999px; background: var(--hub-surface, var(--c-14182e)); border: 1px solid rgba(245,166,35,0.35); box-shadow: 0 8px 30px rgba(0,0,0,0.45); animation: fade-up 0.18s ease both; white-space: nowrap; max-width: calc(100vw - 24px); overflow-x: auto; }
-.sp-selbar-count { font-size: 12px; font-weight: 700; color: var(--gold, #F5A623); padding: 0 4px; }
-.sp-selbar-btn { border: 1px solid var(--hub-border, var(--c-2a2f4a)); background: transparent; color: var(--hub-text, var(--app-text)); font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 999px; cursor: pointer; transition: transform 0.1s; }
+.sp-selbar { position: fixed; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); left: 10px; right: 10px; z-index: 1001; display: flex; align-items: center; gap: 5px; padding: 8px; border-radius: 22px; background: var(--hub-surface, var(--c-14182e)); border: 1px solid rgba(245,166,35,0.35); box-shadow: 0 8px 30px rgba(0,0,0,0.45); animation: fade-up 0.18s ease both; }
+.sp-selbar-count { font-size: 12px; font-weight: 700; color: var(--gold, #F5A623); padding: 0 2px; min-width: 16px; text-align: center; flex-shrink: 0; }
+.sp-selbar-count.danger-t { color: #ff9aa8; font-size: 11px; min-width: 0; }
+.sp-selbar-btn { flex: 1; min-width: 0; border: 1px solid var(--hub-border, var(--c-2a2f4a)); background: transparent; color: var(--hub-text, var(--app-text)); font-size: 12px; font-weight: 700; padding: 7px 4px; border-radius: 14px; cursor: pointer; transition: transform 0.1s; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-selbar-btn:active { transform: scale(0.95); }
 .sp-selbar-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .sp-selbar-btn.danger { color: #ff9aa8; border-color: rgba(255,84,112,0.4); }
+.sp-selbar-btn.edge { flex: 0 0 auto; min-width: 34px; padding: 7px 8px; font-size: 11px; color: var(--hub-text-dim, var(--app-dim)); }
+
+/* Due badge on file cards — mirrors the folder-level due count down to the files */
+.sp-due { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; background: rgba(255,120,80,0.12); border: 1px solid rgba(255,120,80,0.35); color: #ff9a6b; font-size: 9px; font-weight: 800; line-height: 1.5; flex-shrink: 0; }
 
 /* ── Tags on file cards ── */
 .sp-tag { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; background: rgba(245,166,35,0.1); border: 1px solid rgba(245,166,35,0.22); color: rgba(245,166,35,0.85); font-size: 9px; font-weight: 700; line-height: 1.5; flex-shrink: 0; }

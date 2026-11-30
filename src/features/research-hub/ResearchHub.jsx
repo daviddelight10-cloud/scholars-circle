@@ -125,6 +125,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
   const [dueByFolder, setDueByFolder] = useState({});
   const [masteryByFolder, setMasteryByFolder] = useState({});
   const [folderMaterials, setFolderMaterials] = useState({});
+  const [dueByResource, setDueByResource] = useState({});
   const [suggestions, setSuggestions] = useState([]);
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [suggestSel, setSuggestSel] = useState([]);
@@ -254,16 +255,23 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       const res = await fetch(API_BASE + "/api/resources/fsrs/folders", { headers: getAuthHeaders() });
       if (!res.ok) return;
       const data = await res.json();
-      const due = {}; const mats = {}; const mastery = {};
+      const due = {}; const mats = {}; const mastery = {}; const dueRes = {};
       for (const f of data.folders || []) {
         if (!f.folderId) continue;
         due[f.folderId] = f.due || 0;
         mats[f.folderId] = (f.materials || []).map((m) => m.id).filter(Boolean);
         mastery[f.folderId] = { mastered: f.mastered || 0, total: f.total || 0, learning: f.learning || 0 };
+        // Per-material due counts — powers the "N due" badges on file cards
+        // inside the folder, so the folder-level number resolves into the
+        // actual files that need practice.
+        for (const m of f.materials || []) {
+          if (m.id && m.due > 0) dueRes[m.id] = (dueRes[m.id] || 0) + m.due;
+        }
       }
       setDueByFolder(due);
       setFolderMaterials(mats);
       setMasteryByFolder(mastery);
+      setDueByResource(dueRes);
     } catch {}
   };
 
@@ -2000,6 +2008,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       onClearUploadError={() => setUploadError("")}
       onCreateFolder={handleWizardCreateFolder}
       masteryByFolder={masteryByFolder}
+        dueByResource={dueByResource}
       resources={resources}
     />
   );
