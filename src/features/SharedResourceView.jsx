@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { ChevronLeft, Share2 } from "lucide-react";
 import { getResourceByShareToken, unbookmarkResource } from "../lib/resourcesApi";
 import { ensureAppSession } from "../lib/authToken.js";
 import { formatViewCount } from "../lib/researchUtils";
@@ -302,33 +303,31 @@ export default function SharedResourceView() {
 
         {/* Header */}
         <div className="sp-header px-5 md:px-8 lg:px-12">
-          <div className="flex items-center justify-between">
-            <button
-              onClick={goBack}
-              aria-label="Back"
-              className="flex h-9 w-9 items-center justify-center rounded-full border text-[var(--app-dim)] transition-colors"
-              style={{ background: "var(--app-card)", borderColor: "var(--app-tint-med)" }}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M19 12H5" /><path d="M12 19l-7-7 7-7" />
-              </svg>
-            </button>
-            <div className="min-w-0 flex-1 text-center">
-              <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--app-faint)]">Shared Material</div>
-              <div className="mt-0.5 truncate text-[13px] font-semibold text-[var(--app-text)]">
+          <div className="sp-navrow">
+            <div className="sp-navside">
+              <button
+                onClick={goBack}
+                aria-label="Back"
+                className="sp-navbtn"
+              >
+                <ChevronLeft size={22} strokeWidth={2.2} />
+              </button>
+            </div>
+            <div className="sp-navtitle">
+              <div className="sp-navtitle-eyebrow">Shared Material</div>
+              <div className="sp-navtitle-main">
                 {metaLine || file.title}
               </div>
             </div>
-            <button
-              onClick={() => setShareOpen(true)}
-              aria-label="Share this material"
-              className="flex h-9 w-9 items-center justify-center rounded-full border text-[var(--app-dim)] transition-colors"
-              style={{ background: "var(--app-card)", borderColor: "var(--app-tint-med)" }}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" /><path d="M16 6l-4-4-4 4" /><path d="M12 2v14" />
-              </svg>
-            </button>
+            <div className="sp-navside sp-navside-end">
+              <button
+                onClick={() => setShareOpen(true)}
+                aria-label="Share this material"
+                className="sp-navbtn"
+              >
+                <Share2 size={18} strokeWidth={2} />
+              </button>
+            </div>
           </div>
         </div>
 

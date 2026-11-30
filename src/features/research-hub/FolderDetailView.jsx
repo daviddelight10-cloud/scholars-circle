@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronLeft, EllipsisVertical, Bookmark, BookmarkCheck, Share2, Play,
+  Repeat, Target, GraduationCap, ListChecks, Trash2,
+} from "lucide-react";
 import EmptyState from "./EmptyState";
 import LoadingState from "./LoadingState";
 import EmbeddedRoadmapView from "../../components/home/EmbeddedRoadmapView";
@@ -220,16 +224,20 @@ export default function FolderDetailView({
   const tab = activeFolderTab === "topics" ? "topics" : "materials";
   const levelSem = [folderDetail?.level, folderDetail?.semester].filter(Boolean).join(" · ");
 
-  const menuItem = (label, fn, opts = {}) => (
-    <button
-      role="menuitem"
-      className={`cs-menu-item${opts.danger ? " cs-menu-danger" : ""}`}
-      disabled={opts.disabled}
-      onClick={() => { setMenuOpen(false); fn?.(); }}
-    >
-      {label}
-    </button>
-  );
+  const menuItem = (label, fn, opts = {}) => {
+    const Icon = opts.icon;
+    return (
+      <button
+        role="menuitem"
+        className={`cs-menu-item${opts.danger ? " cs-menu-danger" : ""}`}
+        disabled={opts.disabled}
+        onClick={() => { setMenuOpen(false); fn?.(); }}
+      >
+        {Icon && <Icon size={17} strokeWidth={1.9} />}
+        <span>{label}</span>
+      </button>
+    );
+  };
 
   if (folderDeleted) {
     return (
@@ -238,12 +246,9 @@ export default function FolderDetailView({
           <button
             onClick={onClose}
             aria-label="Back to My Space"
-            className="flex h-9 w-9 items-center justify-center rounded-full border text-[var(--app-dim)] transition-colors"
-            style={{ background: "var(--app-card)", borderColor: "var(--app-tint-med)" }}
+            className="sp-navbtn"
           >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M19 12H5" /><path d="M12 19l-7-7 7-7" />
-            </svg>
+            <ChevronLeft size={22} strokeWidth={2.2} />
           </button>
         </div>
         <EmptyState
@@ -261,61 +266,62 @@ export default function FolderDetailView({
 
         {/* Sticky app header */}
         <div className="sp-header px-5 md:px-8 lg:px-12">
-          <div className="flex items-center justify-between">
-            <button
-              onClick={onClose}
-              aria-label="Back to My Space"
-              className="flex h-9 w-9 items-center justify-center rounded-full border text-[var(--app-dim)] transition-colors"
-              style={{ background: "var(--app-card)", borderColor: "var(--app-tint-med)" }}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M19 12H5" /><path d="M12 19l-7-7 7-7" />
-              </svg>
-            </button>
+          <div className="sp-navrow">
+            <div className="sp-navside">
+              <button
+                onClick={onClose}
+                aria-label="Back to My Space"
+                className="sp-navbtn"
+              >
+                <ChevronLeft size={22} strokeWidth={2.2} />
+              </button>
+            </div>
 
-            <div className="min-w-0 flex-1 text-center">
-              <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--app-faint)]">Course Space</div>
-              <div className="mt-0.5 truncate text-[13px] font-semibold text-[var(--app-text)]">
+            <div className="sp-navtitle">
+              <div className="sp-navtitle-eyebrow">Course Space</div>
+              <div className="sp-navtitle-main">
                 {levelSem || folderDetail?.courseCode || folderDetail?.name || ""}
               </div>
             </div>
 
-            <div className="cs-menu-wrap shrink-0" ref={menuRef}>
-              <button
-                onClick={() => setMenuOpen((o) => !o)}
-                className="flex h-9 w-9 items-center justify-center rounded-full border text-[var(--app-dim)] transition-colors"
-                style={{ background: "var(--app-card)", borderColor: "var(--app-tint-med)" }}
-                aria-label="Space options"
-                aria-expanded={menuOpen}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style={{ pointerEvents: "none" }}>
-                  <circle cx="12" cy="5" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="12" cy="19" r="1.5" />
-                </svg>
-              </button>
-              {menuOpen && folderDetail && (
-                <div className="cs-menu" role="menu">
+            <div className="sp-navside sp-navside-end">
+              <div className="cs-menu-wrap" ref={menuRef}>
+                <button
+                  onClick={() => setMenuOpen((o) => !o)}
+                  className={`sp-navbtn${menuOpen ? " on" : ""}`}
+                  aria-label="Space options"
+                  aria-expanded={menuOpen}
+                >
+                  <EllipsisVertical size={19} strokeWidth={2.2} style={{ pointerEvents: "none" }} />
+                </button>
+                {menuOpen && folderDetail && (
+                <div className="cs-menu cs-menu-lg" role="menu">
                     {!folderIsOwner && folderDetail.visibility !== "private" &&
                       menuItem(
-                        folderBookmarkedIds?.has(folderDetail.id) ? "★ Remove from my space" : "☆ Save to my space",
+                        folderBookmarkedIds?.has(folderDetail.id) ? "Remove from my space" : "Save to my space",
                         () => onToggleFolderBookmark(folderDetail),
-                        { disabled: folderBookmarkBusyId === folderDetail.id }
+                        {
+                          disabled: folderBookmarkBusyId === folderDetail.id,
+                          icon: folderBookmarkedIds?.has(folderDetail.id) ? BookmarkCheck : Bookmark,
+                        }
                       )}
                     {folderDetail.shareToken &&
-                      menuItem("⤴ Share folder", () => onShareFolder(folderDetail))}
+                      menuItem("Share folder", () => onShareFolder(folderDetail), { icon: Share2 })}
                     {allMcqIds.length > 0 &&
-                      menuItem(`▶ Practice all (${counts.mcqs} sets)`, () => onPracticeAll?.())}
+                      menuItem(`Practice all (${counts.mcqs} sets)`, () => onPracticeAll?.(), { icon: Play })}
                     {allMcqIds.length > 0 &&
-                      menuItem("🔁 Spaced review", () => onSpacedReview?.(allMcqIds))}
+                      menuItem("Spaced review", () => onSpacedReview?.(allMcqIds), { icon: Repeat })}
                     {allMcqIds.length > 0 &&
-                      menuItem("� Adaptive drill", () => onAdaptiveDrill?.(allMcqIds))}
+                      menuItem("Adaptive drill", () => onAdaptiveDrill?.(allMcqIds), { icon: Target })}
                     {allFiles.length > 0 &&
-                      menuItem("🎓 Mock exam", () => onExamSimulation?.(allFiles))}
+                      menuItem("Mock exam", () => onExamSimulation?.(allFiles), { icon: GraduationCap })}
                     {allFiles.length > 0 &&
-                      menuItem("☑ Select files", () => setSelected(new Set()))}
+                      menuItem("Select files", () => setSelected(new Set()), { icon: ListChecks })}
                     {folderIsOwner &&
-                      menuItem("🗑 Delete folder", () => onDeleteFolder(folderDetail.id), { danger: true })}
+                      menuItem("Delete folder", () => onDeleteFolder(folderDetail.id), { danger: true, icon: Trash2 })}
                 </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
         </div>

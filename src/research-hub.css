@@ -531,10 +531,80 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--app-tint-med);
-  padding-top: calc(14px + env(safe-area-inset-top));
+  padding-top: calc(10px + env(safe-area-inset-top));
   padding-bottom: 10px;
   margin-bottom: 18px;
 }
+
+/* Modern nav row — 44px circular controls, platform-standard touch targets.
+   Grid columns keep the title optically centered regardless of glyph width.
+   NOTE: border-radius is explicit 50%, not Tailwind's rounded-full — v4 emits
+   calc(infinity) which older mobile WebKit drops, silently squaring circles. */
+.sp-navrow {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+}
+.sp-navside { display: flex; align-items: center; }
+.sp-navside-end { justify-content: flex-end; }
+.sp-navbtn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--app-tint-med);
+  background: var(--app-card);
+  color: var(--app-dim);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  transition: transform 0.15s ease, color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.sp-navbtn:hover { color: var(--app-text); border-color: var(--app-tint-strong); }
+.sp-navbtn:active { transform: scale(0.9); background: var(--app-tint-soft); }
+.sp-navbtn:focus-visible { outline: none; border-color: rgba(245,166,35,0.6); box-shadow: 0 0 0 3px rgba(245,166,35,0.2); }
+.sp-navbtn.on {
+  background: rgba(245,166,35,0.14);
+  border-color: rgba(245,166,35,0.45);
+  color: #F5A623;
+}
+.sp-navtitle {
+  min-width: 0;
+  text-align: center;
+  padding: 0 8px;
+}
+.sp-navtitle-eyebrow {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--app-faint);
+}
+.sp-navtitle-main {
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--app-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Roomier touch rows for the header's ⋯ menu — the compact .cs-menu-item
+   sizing stays for the denser card-row menus. */
+.cs-menu-lg { min-width: 216px; padding: 8px; }
+.cs-menu-lg .cs-menu-item {
+  padding: 12px 12px;
+  font-size: 14px;
+  gap: 12px;
+  border-radius: 8px;
+}
+.cs-menu-lg .cs-menu-item svg { flex-shrink: 0; opacity: 0.85; }
+
 
 /* Drive-style glowing upload FAB — the bottom nav unmounts while a folder is
    open, so it hugs the corner on every breakpoint. Shared `fabglow` keyframe. */
