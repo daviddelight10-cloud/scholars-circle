@@ -5,7 +5,8 @@ import { Router } from "express";
 import crypto from "node:crypto";
 import { prisma } from "../db.js";
 import { requireAuth, optionalAuth } from "../middleware/auth.js";
-import { rankAttempts, questionStats } from "../lib/challengeRank.js";
+import { rankAttempts, questionStats, isDailyPayload, DAILY_BONUS_XP } from "../lib/challengeRank.js";
+import { qKey, shuffled, toExamQuestion } from "../lib/dailyChallenge.js";
 import { isPremium, premiumRequired } from "../lib/premium.js";
 
 // Free creators run one capped challenge at a time; Premium unlocks options.
@@ -40,7 +41,68 @@ function examMeta(resource) {
     timeLimitMin: config.timeLimitMin || 0,
     mode: config.mode === "practice" ? "practice" : "exam",
     passMarkPct: config.passMarkPct ?? 50,
+    daily: config.daily === true,
   };
+}
+
+// ── Daily challenge helpers ──────────────────────────────────────────────
+const DAILY_MIN_QUESTIONS = 5;
+const DAILY_MAX_QUESTIONS = 15;
+const DAILY_DURATION_MS = 24 * 3600000;
+
+function parseJson(v) {
+  if (typeof v !== "string") return v;
+  try { return JSON.parse(v); } catch { return null; }
+}
+
+/** Every usable question across the user's own + saved MCQ sets and their own mock exams. */
+async function gatherDailyPool(userId, subject = null) {
+  const rows = await prisma.resource.findMany({
+    where: {
+      contentType: { in: ["mcq", "exam"] },
+      OR: [{ uploadedBy: userId }, { bookmarks: { some: { userId } } }],
+      NOT: { contentType: "exam", uploadedBy: { not: userId } },
+      ...(subject ? { subject: { equals: subject, mode: "insensitive" } } : {}),
+    },
+    select: { subject: true, contentType: true, mcqData: true },
+    orderBy: { updatedAt: "desc" },
+    take: 200,
+  });
+  const seen = new Set();
+  const pool = [];
+  for (const r of rows) {
+    const data = parseJson(r.mcqData);
+    let list;
+    if (r.contentType === "exam") {
+      if (isDailyPayload(data)) continue; // never recycle yesterday's daily
+      list = Array.isArray(data?.questions) ? data.questions : [];
+    } else {
+      list = Array.isArray(data) ? data : [];
+    }
+    for (const raw of list) {
+      const q = toExamQuestion(raw);
+      if (!q) continue;
+      const key = qKey(q.question);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      pool.push({ ...q, _subject: (r.subject || "").trim() });
+    }
+  }
+  return pool;
+}
+
+/** The creator's still-open daily challenge, if any (one live daily at a time). */
+async function findLiveDaily(userId) {
+  const live = await prisma.examChallenge.findMany({
+    where: { creatorId: userId, deadline: { gt: new Date() } },
+    include: { examResource: { select: { mcqData: true } }, _count: { select: { attempts: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
+  const hit = live.find((c) => isDailyPayload(c.examResource?.mcqData));
+  if (!hit) return null;
+  const { examResource, _count, ...challenge } = hit;
+  return { challenge, questionCount: examMeta({ mcqData: examResource.mcqData }).questionCount, taken: _count.attempts };
 }
 
 async function memberOf(classroomId, userId) {
@@ -128,6 +190,131 @@ router.post("/", requireAuth, async (req, res) => {
   } catch (err) {
     console.error("exam-challenge create error:", err);
     res.status(500).json({ error: "Couldn't create the challenge" });
+  }
+});
+
+// ── Daily challenge: pool preview ────────────────────────────────────────
+// What the builder sheet shows before creating: how many usable questions the
+// user has, per-subject counts, and any daily they already have live.
+router.get("/daily/pool", requireAuth, async (req, res) => {
+  try {
+    const pool = await gatherDailyPool(req.user.sub);
+    const counts = new Map();
+    for (const q of pool) if (q._subject) counts.set(q._subject, (counts.get(q._subject) || 0) + 1);
+    const subjects = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([subject, count]) => ({ subject, count }));
+    const live = await findLiveDaily(req.user.sub);
+    res.json({
+      total: pool.length,
+      min: DAILY_MIN_QUESTIONS,
+      max: DAILY_MAX_QUESTIONS,
+      bonusXp: DAILY_BONUS_XP,
+      subjects,
+      live: live ? { ...live.challenge, questionCount: live.questionCount, taken: live.taken } : null,
+    });
+  } catch (err) {
+    console.error("daily pool error:", err);
+    res.status(500).json({ error: "Couldn't check your question pool" });
+  }
+});
+
+// ── Daily challenge: create ──────────────────────────────────────────────
+// Samples up to 15 random questions from the creator's own question sets,
+// snapshots them into a fresh exam resource (so everyone gets the identical
+// paper) and opens a 24h first-attempt challenge on it. One live daily per
+// creator: asking again returns the live one unless `replace` closes it.
+router.post("/daily", requireAuth, async (req, res) => {
+  try {
+    const userId = req.user.sub;
+    const { count = "surprise", subject = null, groupId = null, replace = false } = req.body || {};
+    if (groupId && !(await memberOf(groupId, userId))) {
+      return res.status(403).json({ error: "You're not a member of that group" });
+    }
+
+    const live = await findLiveDaily(userId);
+    if (live && !replace) {
+      return res.json({
+        challenge: live.challenge, shareUrl: `/exam/${live.challenge.token}`, code: live.challenge.code,
+        questionCount: live.questionCount, existing: true,
+      });
+    }
+    if (live && replace) {
+      // Close (never delete) — the old board and everyone's attempts stay viewable.
+      await prisma.examChallenge.update({ where: { id: live.challenge.id }, data: { deadline: new Date() } });
+    }
+
+    const wanted = count === "surprise" ? DAILY_MAX_QUESTIONS : Math.round(Number(count));
+    if (!Number.isFinite(wanted) || wanted < 3) return res.status(400).json({ error: "Pick 5, 10, 15 or Surprise me" });
+    const target = Math.min(wanted, DAILY_MAX_QUESTIONS);
+
+    const subj = typeof subject === "string" && subject.trim() ? subject.trim() : null;
+    const pool = await gatherDailyPool(userId, subj);
+    if (pool.length < DAILY_MIN_QUESTIONS) {
+      return res.status(400).json({
+        error: `You need at least ${DAILY_MIN_QUESTIONS} questions${subj ? ` in ${subj}` : ""} to run a daily challenge — you have ${pool.length}. Generate a practice set from your notes first.`,
+        code: "pool_too_small",
+        poolSize: pool.length,
+      });
+    }
+
+    const picked = shuffled(pool).slice(0, target);
+    const questions = picked.map(({ _subject, ...q }, i) => ({ id: `q${i + 1}`, marks: 1, ...q }));
+    const subjectCounts = new Map();
+    for (const q of picked) if (q._subject) subjectCounts.set(q._subject, (subjectCounts.get(q._subject) || 0) + 1);
+    const topSubject = [...subjectCounts].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+
+    const dateLabel = new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+    const name = `⚡ Daily Challenge · ${dateLabel}`;
+    const payload = {
+      version: 1,
+      kind: "exam",
+      config: {
+        name,
+        timeLimitMin: Math.max(5, Math.ceil(questions.length * 0.8)),
+        mode: "exam",
+        shuffleQuestions: true,
+        shuffleOptions: true,
+        passMarkPct: 50,
+        types: ["mcq", "truefalse"],
+        daily: true,
+      },
+      analysis: null,
+      questions,
+    };
+
+    const resource = await prisma.resource.create({
+      data: {
+        title: name,
+        subject: topSubject,
+        contentType: "exam",
+        description: `${questions.length} random questions from your own sets`,
+        uploadedBy: userId,
+        isPremium: false,
+        shareToken: crypto.randomBytes(9).toString("base64url"),
+        mcqData: payload,
+        status: "private",
+      },
+    });
+    await prisma.resourceBookmark.upsert({
+      where: { resourceId_userId: { resourceId: resource.id, userId } },
+      create: { resourceId: resource.id, userId },
+      update: {},
+    }).catch(() => {});
+
+    const challenge = await prisma.examChallenge.create({
+      data: {
+        token: genToken(), code: genCode(),
+        examResourceId: resource.id, creatorId: userId, groupId: groupId || null,
+        scoring: "first", reveal: "immediate",
+        deadline: new Date(Date.now() + DAILY_DURATION_MS),
+      },
+    });
+    res.json({
+      challenge, shareUrl: `/exam/${challenge.token}`, code: challenge.code,
+      questionCount: questions.length, poolSize: pool.length, existing: false,
+    });
+  } catch (err) {
+    console.error("daily challenge create error:", err);
+    res.status(500).json({ error: "Couldn't create the daily challenge" });
   }
 });
 
@@ -224,6 +411,7 @@ router.get("/:token/leaderboard", requireAuth, async (req, res) => {
 
     const body = {
       closed: isClosed(c),
+      daily: isDailyPayload(c.examResource?.mcqData),
       scoring: c.scoring,
       deadline: c.deadline,
       taken: attempts.length,
@@ -331,9 +519,17 @@ router.get("/:token", optionalAuth, async (req, res) => {
       }
     }
 
+    // A few finisher faces for the landing page's social proof.
+    const faces = rankAttempts(topAttempts, c.scoring).slice(0, 5).map((a) => ({
+      name: a.user?.fullName || a.user?.username || "Scholar",
+      avatar: a.user?.userProfile?.avatar || null,
+    }));
+
     res.json({
       token: c.token,
       code: c.code,
+      faces,
+      bonusXp: isDailyPayload(c.examResource?.mcqData) ? DAILY_BONUS_XP : 0,
       exam: examMeta(c.examResource),
       creator: {
         name: c.creator?.fullName || c.creator?.username || "A scholar",

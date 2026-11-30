@@ -4,9 +4,12 @@ import { getChallenge, takeChallenge, getLeaderboard } from "./examApi";
 import { fmtDeadline as fmtLeft, fmtDuration as fmtDur, challengeUrl, canTakeChallenge } from "./challengeUtils";
 import ExamRunner from "./ExamRunner";
 import AvatarMark from "../../components/AvatarMark.jsx";
+import ChallengeAd from "./ChallengeAd.jsx";
+import { Zap, Timer, Trophy, Gift } from "lucide-react";
 import { ensureAppSession } from "../../lib/authToken.js";
 import { openPremium } from "../../lib/premium.js";
 import "./exam.css";
+import "./dailyChallenge.css";
 
 const authData = () => {
   try { return JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}"); } catch { return {}; }
@@ -46,6 +49,15 @@ export default function ExamChallengePage() {
     load();
     return () => clearInterval(pollRef.current);
   }, [load]);
+
+  // Daily challenges tick down in front of you — re-render the countdown.
+  const [, setTick] = useState(0);
+  const isDaily = !!meta?.exam?.daily;
+  useEffect(() => {
+    if (!isDaily) return;
+    const iv = setInterval(() => setTick((t) => t + 1), 30000);
+    return () => clearInterval(iv);
+  }, [isDaily]);
 
   // OAuth returns land here with a live Supabase session but no
   // scholars-circle-auth — recover it before treating them as a guest,
@@ -143,6 +155,34 @@ export default function ExamChallengePage() {
     <div className="exr-root exr-scroll">
       <div className="exr-results exc-page">
         {/* Landing card */}
+        {exam.daily ? (
+          <div className="exr-score-card exc-hero dc-hero">
+            <div className="dc-hero-glow" aria-hidden="true" />
+            <div className="dc-hero-top">
+              <span className="dc-pill"><i /> DAILY CHALLENGE</span>
+              {left && <span className={`dc-pill soft${left === "Ended" ? " ended" : ""}`}><Timer size={12} /> {left}</span>}
+            </div>
+            <div className="dc-hero-bolt"><Zap size={30} strokeWidth={2.4} /></div>
+            <h1 className="dc-hero-title">{meta.topPct != null ? `Can you beat ${meta.topPct}%?` : "Be first on the board"}</h1>
+            <p className="dc-hero-sub">{exam.questionCount} questions · {exam.timeLimitMin ? `${exam.timeLimitMin} min` : "untimed"} · one shot, one leaderboard</p>
+            {meta.taken > 0 && (
+              <div className="dc-faces">
+                <span className="dc-faces-stack">
+                  {(meta.faces || []).map((f, i) => (
+                    <AvatarMark key={i} avatar={f.avatar} name={f.name} size={28} style={{ marginLeft: i ? -9 : 0, border: "2px solid var(--app-surface)" }} />
+                  ))}
+                </span>
+                <span>{meta.taken} scholar{meta.taken !== 1 ? "s" : ""} already in</span>
+              </div>
+            )}
+            <div className="dc-hero-chips">
+              {meta.bonusXp > 0 && <span><Gift size={13} /> +{meta.bonusXp} bonus XP</span>}
+              <span><Zap size={13} /> 10 XP per correct</span>
+              <span><Trophy size={13} /> Live ranking</span>
+            </div>
+            <div className="exc-by dc-hero-by"><AvatarMark avatar={meta.creator.avatar} name={meta.creator.name} size={18} />set by {meta.creator.name}</div>
+          </div>
+        ) : (
         <div className="exr-score-card exc-hero">
           <div className="exr-cover-badge">🎓</div>
           <div className="exc-eyebrow">Exam challenge</div>
@@ -161,6 +201,7 @@ export default function ExamChallengePage() {
             {left && <span className={left === "Ended" ? "exc-ended" : "exc-left"}>⏳ {left}</span>}
           </div>
         </div>
+        )}
 
         {/* Your result / CTA */}
         {meta.mine ? (
@@ -177,7 +218,7 @@ export default function ExamChallengePage() {
           </div>
         ) : (
           <button className="exr-btn primary big exc-take" onClick={startTake} disabled={takeBusy || !canTake}>
-            {meta.closed ? "Challenge ended" : !authed ? "🔑 Log in to take it" : takeBusy ? "Preparing…" : "Take the exam →"}
+            {meta.closed ? "Challenge ended" : !authed ? (exam.daily ? "Log in to join the challenge" : "🔑 Log in to take it") : takeBusy ? "Preparing…" : exam.daily ? "Accept the challenge →" : "Take the exam →"}
           </button>
         )}
         {meta.closed && meta.mine == null && !authed && (
@@ -210,6 +251,15 @@ export default function ExamChallengePage() {
           ))}
           {authed && !entries.length && <div className="exc-board-empty">No attempts yet — be the first on the board.</div>}
         </div>
+
+        {/* Guests: why Scholar's Circle is worth joining */}
+        {!authed && (
+          <ChallengeAd
+            variant="guest"
+            ctaLabel="Join free & take it"
+            onCta={() => navigate(`/login?redirect=${encodeURIComponent(`/exam/${token}`)}`)}
+          />
+        )}
 
         {/* Creator live strip + question stats */}
         {meta.isCreator && (

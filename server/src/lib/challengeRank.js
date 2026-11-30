@@ -1,5 +1,17 @@
 // Pure helpers for exam-challenge leaderboards + per-question stats.
 
+/** Flat XP every non-creator finisher earns on top of 10/correct for a daily challenge. */
+export const DAILY_BONUS_XP = 25;
+
+/** True when an exam resource's mcqData marks it as a generated daily challenge. */
+export function isDailyPayload(payload) {
+  let p = payload;
+  if (typeof p === "string") {
+    try { p = JSON.parse(p); } catch { return false; }
+  }
+  return p?.config?.daily === true;
+}
+
 /**
  * Collapse attempts to one ranked row per user.
  * scoring "first" → earliest attempt counts; "best" → highest score (earliest on ties).

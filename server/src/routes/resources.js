@@ -15,7 +15,7 @@ import { matchDocumentToSkeleton } from "../lib/topicExtractionService.js";
 import { logError } from "../lib/logger.js";
 import { addLeagueXP } from "../lib/badges.js";
 import { parseScore, xpAttemptLimiter } from "../lib/validateScore.js";
-import { rankAttempts } from "../lib/challengeRank.js";
+import { rankAttempts, isDailyPayload, DAILY_BONUS_XP } from "../lib/challengeRank.js";
 import { loadReviewScope, reviewFolderOf } from "../lib/reviewScope.js";
 
 const router = express.Router();
@@ -905,8 +905,16 @@ router.post("/quiz-attempts", requireAuth, xpAttemptLimiter, async (req, res) =>
     });
     const isFirstAttempt = existingAttempts.length === 0;
 
+    // Daily challenges pay a flat participation bonus to finishers (never the
+    // creator — they could otherwise mint XP by spinning up their own dailies).
+    let dailyBonus = 0;
+    if (challenge && challenge.creatorId !== req.user.sub) {
+      const examRes = await prisma.resource.findUnique({ where: { id: challenge.examResourceId }, select: { mcqData: true } });
+      if (isDailyPayload(examRes?.mcqData)) dailyBonus = DAILY_BONUS_XP;
+    }
+
     // Award XP on every attempt (10 XP per correct) so users can always farm XP by practicing
-    const xpAwarded = score * 10;
+    const xpAwarded = score * 10 + dailyBonus;
 
     // Create attempt record
     const attempt = await prisma.quizAttempt.create({
@@ -1075,6 +1083,7 @@ router.post("/quiz-attempts", requireAuth, xpAttemptLimiter, async (req, res) =>
 
     res.json({
       xpAwarded,
+      dailyBonus,
       totalXp: user?.totalXp ?? 0,
       percentile,
       rank,

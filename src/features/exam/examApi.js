@@ -228,6 +228,14 @@ export function createChallenge({ examResourceId, groupId, deadlineHours, deadli
   });
 }
 
+/** How many usable questions the user has (+ per-subject counts and any live daily). */
+export const getDailyPool = () => chFetch("/daily/pool");
+
+/** Create today's daily challenge: random questions from the user's own sets, 24h, shareable. */
+export function createDailyChallenge({ count = "surprise", subject = null, groupId = null, replace = false } = {}) {
+  return chFetch("/daily", { method: "POST", body: JSON.stringify({ count, subject, groupId, replace }) });
+}
+
 export const getChallenge = (token) => chFetch(`/${token}`);
 export const getChallengeByCode = (code) => chFetch(`/code/${encodeURIComponent(code)}`);
 export const takeChallenge = (token) => chFetch(`/${token}/take`, { method: "POST", body: "{}" });

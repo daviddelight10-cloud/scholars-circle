@@ -67,3 +67,31 @@ describe("canTakeChallenge", () => {
     expect(canTakeChallenge({ ...base, scoring: "best", mine: { attempts: 1, bestPct: 70 } })).toBe(true);
   });
 });
+
+import { finishMessage, dailyShareText, whatsappShareUrl } from "./challengeUtils";
+
+describe("finishMessage", () => {
+  it("crowns the leader, celebrates the podium, welcomes the first finisher", () => {
+    expect(finishMessage({ rank: 1, takers: 5, pct: 90 }).title).toMatch(/#1/);
+    expect(finishMessage({ rank: 3, takers: 6, pct: 70 }).title).toMatch(/podium/i);
+    expect(finishMessage({ rank: 1, takers: 1, pct: 40 }).title).toMatch(/First one in/);
+  });
+
+  it("scales encouragement with the score when off the podium", () => {
+    expect(finishMessage({ rank: 7, takers: 9, pct: 85 }).tone).toBe("green");
+    expect(finishMessage({ rank: 7, takers: 9, pct: 55 }).title).toMatch(/Solid/);
+    expect(finishMessage({ rank: 9, takers: 9, pct: 20 }).tone).toBe("blue");
+  });
+});
+
+describe("share helpers", () => {
+  it("builds a score-flavoured or invite-flavoured share line with the link", () => {
+    expect(dailyShareText({ url: "https://x/exam/t", pct: 73 })).toContain("73%");
+    expect(dailyShareText({ url: "https://x/exam/t", questions: 12 })).toContain("12 questions");
+    expect(dailyShareText({ url: "https://x/exam/t" })).toContain("https://x/exam/t");
+  });
+
+  it("url-encodes the WhatsApp deep link", () => {
+    expect(whatsappShareUrl("a b&c")).toBe("https://wa.me/?text=a%20b%26c");
+  });
+});

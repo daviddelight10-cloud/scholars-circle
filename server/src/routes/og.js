@@ -177,7 +177,10 @@ router.get("/exam/:token", async (req, res) => {
 
     const p = c.examResource?.mcqData || {};
     const open = c.deadline > new Date();
-    const title = `${p?.config?.name || c.examResource?.title || "Exam"} — exam challenge on ${SITE_NAME}`;
+    const daily = p?.config?.daily === true;
+    const title = daily
+      ? `⚡ Daily Challenge — can you beat the board? | ${SITE_NAME}`
+      : `${p?.config?.name || c.examResource?.title || "Exam"} — exam challenge on ${SITE_NAME}`;
     const description = [
       `📝 ${(p.questions || []).length} questions`,
       p?.config?.totalMarks ? `${p.config.totalMarks} marks` : null,

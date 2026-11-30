@@ -4,6 +4,7 @@ import { gradeObjectiveAnswer, isWrittenType, countByType, QUESTION_TYPES } from
 import { getExamAttempts, addMissedToDeck } from "./examApi";
 import { canUse } from "../../lib/freeTier.js";
 import { openPremium } from "../../lib/premium.js";
+import ChallengeFinish from "./ChallengeFinish";
 
 // Result insights are a paid feature: free users keep their score, marks and
 // the first two missed-question explanations; the rest blurs behind unlock.
@@ -125,7 +126,7 @@ export default function ExamResults({ result, exam, sourceTitle, examResourceId,
         <div className="exr-score-card">
           <div className="exr-score-emoji">{passed ? "🏆" : pct >= 40 ? "📊" : "📚"}</div>
           <div className="exr-score-title">
-            {result.autoSubmitted ? "Time's up — exam submitted" : "Exam complete"}
+            {result.autoSubmitted ? "Time's up — exam submitted" : challenge ? "Challenge complete" : "Exam complete"}
           </div>
           <ScoreRing pct={pct} score={score} total={total} passed={passed} />
           <div className={`exr-score-pct${passed ? " pass" : ""}`}>
@@ -140,7 +141,12 @@ export default function ExamResults({ result, exam, sourceTitle, examResourceId,
           <div className="exr-score-grid">
             <div className="exr-score-cell"><b>{items.length}</b><span>questions</span></div>
             <div className="exr-score-cell"><b>{fmtTime(timeMs)}</b><span>time</span></div>
-            {result.xpAwarded != null && <div className="exr-score-cell gold"><b>+{result.xpAwarded}</b><span>XP</span></div>}
+            {result.xpAwarded != null && (
+              <div className="exr-score-cell gold">
+                <b>+{result.xpAwarded}</b>
+                <span>{result.dailyBonus > 0 ? `XP · incl. ${result.dailyBonus} bonus` : "XP"}</span>
+              </div>
+            )}
             {result.streak > 0 && <div className="exr-score-cell"><b>🔥 {result.streak}</b><span>streak</span></div>}
           </div>
 
@@ -198,6 +204,9 @@ export default function ExamResults({ result, exam, sourceTitle, examResourceId,
             )}
           </div>
         </div>
+
+        {/* Challenge: where you landed, who else took it, dare friends, app pitch */}
+        {challenge?.token && <ChallengeFinish token={challenge.token} result={{ ...result, score, total }} />}
 
         {/* Answers locked until the challenge closes */}
         {revealLocked && (
