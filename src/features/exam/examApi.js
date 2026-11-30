@@ -255,3 +255,17 @@ export async function getExamAttempts(examResourceId) {
   }
   return res.json();
 }
+
+/** Shop inventory (gems, xp boosts, hint tokens) — server is the authority. */
+export async function getShopInventory() {
+  const res = await fetch(`${API_BASE}/api/resources/fsrs/shop`, { headers: getAuthHeaders() });
+  if (!res.ok) throw new Error(`shop ${res.status}`);
+  return res.json();
+}
+
+/** Spend one hint token. Returns { hintTokens } or throws. */
+export async function spendHintToken() {
+  const res = await fetch(`${API_BASE}/api/resources/fsrs/shop/use-hint`, { method: "POST", headers: getAuthHeaders() });
+  if (!res.ok) throw new Error(`use-hint ${res.status}`);
+  return res.json();
+}

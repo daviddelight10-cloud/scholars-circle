@@ -9,6 +9,7 @@ import DailyChallengeSheet from "../exam/DailyChallengeSheet.jsx";
 import ArenaDuelSheet from "./ArenaDuelSheet.jsx";
 import { GoLiveSheet } from "../feed/Composer.jsx";
 import "./arena.css";
+import StreakPairCard from "./StreakPairCard.jsx";
 
 function timeLeft(deadline) {
   const ms = new Date(deadline) - Date.now();
@@ -88,6 +89,8 @@ export default function ArenaHub({ token, subjects, onBack }) {
           </span>
         </button>
       </div>
+
+      <StreakPairCard />
 
       {err && <div className="arena-err">{err}</div>}
 

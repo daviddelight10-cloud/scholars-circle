@@ -250,3 +250,18 @@
   color: var(--hm-muted, rgba(238,240,255,.6));
   background: none; border: 1px solid rgba(255,255,255,.15);
 }
+
+/* ── Streak pact ── */
+.arena-pact-flame { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.04); color: rgba(255,255,255,.25); flex: none; }
+.arena-pact-flame.lit { color: #FF8A3D; background: rgba(255,138,61,.12); box-shadow: 0 0 18px rgba(255,138,61,.25); }
+.arena-pact-flame b { position: absolute; bottom: -4px; right: -4px; background: #FF8A3D; color: #1a0e04; font-size: 10px; font-weight: 800; min-width: 17px; height: 17px; border-radius: 999px; display: grid; place-items: center; padding: 0 3px; }
+.arena-pact-search { width: 100%; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.05); color: inherit; font-size: 14px; margin-bottom: 8px; outline: none; }
+.arena-pact-search:focus { border-color: rgba(255,182,39,.5); }
+.arena-row.compact { padding: 9px 12px; }
+.arena-pact-empty { font-size: 12.5px; opacity: .5; text-align: center; padding: 10px 0 4px; margin: 0; }
+.arena-pact-cancel { display: block; margin: 8px auto 0; background: none; border: none; color: rgba(255,255,255,.5); font-size: 12.5px; cursor: pointer; padding: 6px 14px; }
+.arena-pact-actions { display: flex; gap: 8px; flex: none; }
+.arena-pact-yes, .arena-pact-no { width: 34px; height: 34px; border-radius: 50%; border: none; display: grid; place-items: center; cursor: pointer; }
+.arena-pact-yes { background: rgba(110,231,160,.15); color: #6EE7A0; }
+.arena-pact-no { background: rgba(255,94,126,.12); color: #FF5E7E; }
+.arena-pact-end { flex: none; background: none; border: 1px solid rgba(255,255,255,.12); color: rgba(255,255,255,.45); font-size: 11.5px; border-radius: 999px; padding: 5px 12px; cursor: pointer; }

@@ -924,7 +924,21 @@ router.post("/quiz-attempts", requireAuth, xpAttemptLimiter, async (req, res) =>
     }
 
     // Award XP on every attempt (10 XP per correct) so users can always farm XP by practicing
-    const xpAwarded = score * 10 + dailyBonus;
+    let xpAwarded = score * 10 + dailyBonus;
+
+    // XP Boost gem sink: holding a boost doubles this finish and consumes one.
+    let boostApplied = false;
+    {
+      const up = await prisma.userProgress.findUnique({ where: { userId: req.user.sub }, select: { xpBoosts: true } });
+      if ((up?.xpBoosts || 0) > 0 && xpAwarded > 0) {
+        await prisma.userProgress.update({
+          where: { userId: req.user.sub },
+          data: { xpBoosts: { decrement: 1 } },
+        });
+        xpAwarded *= 2;
+        boostApplied = true;
+      }
+    }
 
     // Create attempt record
     const attempt = await prisma.quizAttempt.create({
@@ -1163,6 +1177,7 @@ router.post("/quiz-attempts", requireAuth, xpAttemptLimiter, async (req, res) =>
     res.json({
       xpAwarded,
       dailyBonus,
+      boostApplied,
       totalXp: user?.totalXp ?? 0,
       percentile,
       rank,
@@ -2797,6 +2812,77 @@ router.post("/fsrs/freeze", requireAuth, async (req, res) => {
     res.json({ freezes: result.freezes, gems: result.gems });
   } catch (error) {
     res.status(500).json({ error: "Failed to buy streak freeze" });
+  }
+});
+
+// ── POST /api/resources/fsrs/shop/buy — Gem sinks: XP boosts + hint tokens ──
+// Same rule as freezes: the server is the gem authority. XP boosts auto-consume
+// on the next quiz/challenge finish (2x XP); hint tokens are spent in practice
+// runs to eliminate two wrong options.
+const SHOP_ITEMS = {
+  xpboost: { cost: 30, field: "xpBoosts", amount: 1, cap: 5, label: "XP Boost" },
+  hintpack: { cost: 12, field: "hintTokens", amount: 3, cap: 15, label: "Hint tokens" },
+};
+
+router.post("/fsrs/shop/buy", requireAuth, async (req, res) => {
+  try {
+    const item = SHOP_ITEMS[req.body?.item];
+    if (!item) return res.status(400).json({ error: "unknown_item" });
+    const result = await prisma.$transaction(async (tx) => {
+      const up = await tx.userProgress.findUnique({ where: { userId: req.user.sub } });
+      if (!up) return { code: "no_progress" };
+      if ((up[item.field] || 0) >= item.cap) return { code: "cap", gems: up.gems, count: up[item.field] };
+      if ((up.gems || 0) < item.cost) return { code: "gems", gems: up.gems || 0 };
+      const updated = await tx.userProgress.update({
+        where: { userId: req.user.sub },
+        data: { [item.field]: { increment: item.amount }, gems: { decrement: item.cost } },
+        select: { gems: true, xpBoosts: true, hintTokens: true },
+      });
+      return { code: "ok", ...updated };
+    });
+    if (result.code === "cap") return res.status(409).json({ error: "cap", message: `You already hold the max — use some first`, gems: result.gems });
+    if (result.code === "gems") return res.status(402).json({ error: "not_enough_gems", needed: item.cost, gems: result.gems });
+    if (result.code === "no_progress") return res.status(404).json({ error: "no progress" });
+    res.json({ gems: result.gems, xpBoosts: result.xpBoosts, hintTokens: result.hintTokens, item: req.body.item });
+  } catch (error) {
+    res.status(500).json({ error: "Failed to buy item" });
+  }
+});
+
+// POST /api/resources/fsrs/shop/use-hint — spend one hint token (practice runs).
+router.post("/fsrs/shop/use-hint", requireAuth, async (req, res) => {
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const up = await tx.userProgress.findUnique({ where: { userId: req.user.sub } });
+      if (!up || (up.hintTokens || 0) < 1) return { code: "empty" };
+      const updated = await tx.userProgress.update({
+        where: { userId: req.user.sub },
+        data: { hintTokens: { decrement: 1 } },
+        select: { hintTokens: true },
+      });
+      return { code: "ok", hintTokens: updated.hintTokens };
+    });
+    if (result.code === "empty") return res.status(409).json({ error: "no_tokens" });
+    res.json({ hintTokens: result.hintTokens });
+  } catch (error) {
+    res.status(500).json({ error: "Failed to use hint" });
+  }
+});
+
+// GET /api/resources/fsrs/shop — inventory mirror for the shop UI.
+router.get("/fsrs/shop", requireAuth, async (req, res) => {
+  try {
+    const up = await prisma.userProgress.findUnique({
+      where: { userId: req.user.sub },
+      select: { gems: true, freezes: true, xpBoosts: true, hintTokens: true },
+    });
+    res.json({
+      gems: up?.gems || 0, freezes: up?.freezes || 0,
+      xpBoosts: up?.xpBoosts || 0, hintTokens: up?.hintTokens || 0,
+      prices: Object.fromEntries(Object.entries(SHOP_ITEMS).map(([k, v]) => [k, { cost: v.cost, amount: v.amount }])),
+    });
+  } catch (error) {
+    res.status(500).json({ error: "Failed to load shop" });
   }
 });
 

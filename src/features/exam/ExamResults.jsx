@@ -153,7 +153,7 @@ export default function ExamResults({ result, exam, sourceTitle, examResourceId,
             {result.xpAwarded != null && (
               <div className="exr-score-cell gold">
                 <b>+{result.xpAwarded}</b>
-                <span>{result.dailyBonus > 0 ? `XP · incl. ${result.dailyBonus} bonus` : "XP"}</span>
+                <span>{result.boostApplied ? "XP · 2x boost applied!" : result.dailyBonus > 0 ? `XP · incl. ${result.dailyBonus} bonus` : "XP"}</span>
               </div>
             )}
             {result.streak > 0 && <div className="exr-score-cell"><b>🔥 {result.streak}</b><span>streak</span></div>}

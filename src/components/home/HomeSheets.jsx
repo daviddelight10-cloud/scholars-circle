@@ -9,6 +9,10 @@ import { examKeyOf, daysUntil, needPerDay, todayIso } from "../../hooks/useRevie
 
 const FREEZE_COST = 15; // matches the Streak Survival in-game shop price
 const FREEZE_CAP = 3; // server cap — keeps the streak meaningful
+const HINTPACK_COST = 12; // 3 tokens — server is the price authority
+const BOOST_COST = 30;
+const HINT_CAP = 15;
+const BOOST_CAP = 5;
 const DAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
 
 const AV_COLORS = ["#FFC55C", "#9DB8E8", "#6EE7A0", "#C0B2FF", "#F9A8D4", "#7CC7FF"];
@@ -58,7 +62,9 @@ export function SheetHead({ title, right, onClose }) {
 }
 
 /* ── Shop ── */
-export function ShopSheet({ open, onClose, save, onBuyFreeze }) {
+export function ShopSheet({ open, onClose, save, onBuyFreeze, onBuyItem, inventory }) {
+  const boostCount = inventory?.xpBoosts || 0;
+  const hintCount = inventory?.hintTokens || 0;
   const gems = save?.gems || 0;
   const freezes = save?.freezes || 0;
   const canAfford = gems >= FREEZE_COST && freezes < FREEZE_CAP;
@@ -93,9 +99,16 @@ export function ShopSheet({ open, onClose, save, onBuyFreeze }) {
           <HIcon name="bulb" size={18} />
         </div>
         <div className="hm-sh-info">
-          <h4>Hint Tokens <span className="hm-soon-tag">coming soon</span></h4>
-          <p>Reveal a hint on a hard question during practice runs.</p>
+          <h4>Hint Tokens ×3 {hintCount > 0 && <span className="hm-own-tag">owns {hintCount}</span>}</h4>
+          <p>Stuck in practice? A hint eliminates two wrong options.</p>
         </div>
+        <button
+          className={`hm-sh-buy${gems >= HINTPACK_COST && hintCount < HINT_CAP ? "" : " cant"}`}
+          onClick={gems >= HINTPACK_COST && hintCount < HINT_CAP ? () => onBuyItem?.("hintpack") : undefined}
+          title={`Buy 3 for ${HINTPACK_COST} gems`}
+        >
+          <HIcon name="gem" size={12} />{HINTPACK_COST}
+        </button>
       </div>
 
       <div className="hm-sh-row">
@@ -103,9 +116,16 @@ export function ShopSheet({ open, onClose, save, onBuyFreeze }) {
           <HIcon name="bolt" size={18} />
         </div>
         <div className="hm-sh-info">
-          <h4>XP Boost <span className="hm-soon-tag">coming soon</span></h4>
-          <p>Double XP for a practice session.</p>
+          <h4>XP Boost {boostCount > 0 && <span className="hm-own-tag">owns {boostCount}</span>}</h4>
+          <p>Double XP on your next quiz or challenge finish — auto-used.</p>
         </div>
+        <button
+          className={`hm-sh-buy${gems >= BOOST_COST && boostCount < BOOST_CAP ? "" : " cant"}`}
+          onClick={gems >= BOOST_COST && boostCount < BOOST_CAP ? () => onBuyItem?.("xpboost") : undefined}
+          title={`Buy for ${BOOST_COST} gems`}
+        >
+          <HIcon name="gem" size={12} />{BOOST_COST}
+        </button>
       </div>
 
       <div className="hm-sh-earn">

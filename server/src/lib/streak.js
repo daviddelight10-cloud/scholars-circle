@@ -35,6 +35,10 @@ export function clampOffset(min) {
 }
 
 export async function updateUniversalStreak(userId, prisma, tzOffsetMinutes) {
+  // Friend-streak pairs tick on every genuine study signal — fire-and-forget,
+  // self-deduping per UTC day, never blocking the streak response.
+  import("./streakPairs.js").then(({ tickPairsForUser }) => tickPairsForUser(userId)).catch(() => {});
+
   const up = await prisma.userProgress.findUnique({ where: { userId } });
 
   // Prefer a freshly-reported offset; fall back to the stored one.

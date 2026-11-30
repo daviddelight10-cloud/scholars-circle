@@ -427,6 +427,39 @@ export default function Dashboard({
     }
   }, [refreshSave, showToast]);
 
+  const [shopInv, setShopInv] = useState(null);
+  const fetchShopInv = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/resources/fsrs/shop`, { headers: getAuthHeaders() });
+      if (res.ok) setShopInv(await res.json());
+    } catch { /* offline — shop falls back to local gem mirror */ }
+  }, []);
+  useEffect(() => { fetchShopInv(); }, [fetchShopInv]);
+
+  const handleBuyItem = useCallback(async (item) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/resources/fsrs/shop/buy`, {
+        method: "POST", headers: getAuthHeaders(), body: JSON.stringify({ item }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        // Server is the gem authority — mirror its balance locally
+        mutate((s) => { s.gems = data.gems; });
+        setShopInv((inv) => ({ ...(inv || {}), gems: data.gems, xpBoosts: data.xpBoosts, hintTokens: data.hintTokens }));
+        showToast(item === "xpboost" ? "XP Boost armed — 2x on your next finish" : "+3 hint tokens");
+        refreshSave();
+      } else if (data.error === "not_enough_gems") {
+        showToast(`Not enough gems — need ${data.needed}`);
+      } else if (data.error === "cap") {
+        showToast("You already hold the max — use some first");
+      } else {
+        showToast("Couldn't buy — try again");
+      }
+    } catch {
+      showToast("Couldn't reach the shop — check your connection");
+    }
+  }, [refreshSave, showToast]);
+
   const handleClaimQuest = useCallback((id) => {
     const reward = claimQuest(id);
     if (reward > 0) {
@@ -847,7 +880,7 @@ export default function Dashboard({
       </div>
 
       {/* ── Sheets ── */}
-      <ShopSheet open={openSheet === "shop"} onClose={() => setOpenSheet(null)} save={save} onBuyFreeze={handleBuyFreeze} />
+      <ShopSheet open={openSheet === "shop"} onClose={() => setOpenSheet(null)} save={save} onBuyFreeze={handleBuyFreeze} onBuyItem={handleBuyItem} inventory={shopInv} />
       <BoardSheet open={openSheet === "board"} onClose={() => setOpenSheet(null)} entries={leaderboard} userName={userName || authUser?.username} myIdx={myRank.idx} onInvite={handleInvite} onViewAll={() => onOpenLeaderboard?.()} />
       <StatsSheet
         open={openSheet === "stats"} onClose={() => setOpenSheet(null)}

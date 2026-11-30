@@ -185,6 +185,8 @@ model User {
   duelsReceived    ChallengeDuel[] @relation("DuelChallenged")
   arenaDuelsHosted   ArenaDuel[] @relation("ArenaDuelHost")
   arenaDuelsReceived ArenaDuel[] @relation("ArenaDuelOpponent")
+  streakPairsA       StreakPair[] @relation("StreakPairA")
+  streakPairsB       StreakPair[] @relation("StreakPairB")
   duelAnswers      DuelAnswer[]
   challengeEntries WeeklyChallengeEntry[]
   wallPosts        WallPost[]
@@ -634,6 +636,10 @@ model UserProgress {
   longestStreak Int     @default(0)
 
   freezes      Int      @default(0)
+
+  xpBoosts     Int      @default(0)
+
+  hintTokens   Int      @default(0)
 
   coins        Int      @default(0)
 
@@ -2689,4 +2695,28 @@ model ArenaDuel {
   @@index([hostId, status])
   @@index([opponentId, status])
   @@index([liveCode])
+}
+
+// Friend streak — two users who study on the same local days build a shared
+// streak. Bigger stake than the solo flame: both must show up.
+model StreakPair {
+  id          String   @id @default(cuid())
+  userAId     String
+  userBId     String
+  status      String   @default("pending")  // pending | active | ended
+  streak      Int      @default(0)
+  best        Int      @default(0)
+  lastBothDay String?  // last YYYY-MM-DD both studied (UTC), null until first overlap
+  aStudiedDay String?  // last day A studied
+  lastNudgeDay String?  // UTC day a partner nudge was last sent
+  inviterId   String?  // who sent the pending invite — only the other side may accept
+  bStudiedDay String?  // last day B studied
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  userA User @relation("StreakPairA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB User @relation("StreakPairB", fields: [userBId], references: [id], onDelete: Cascade)
+
+  @@unique([userAId, userBId])
+  @@index([userBId, status])
 }

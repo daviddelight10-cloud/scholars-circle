@@ -6,7 +6,7 @@ import {
   saveExamPhotos, loadExamPhotos,
 } from "./examSchema";
 import { downscaleImage } from "../../lib/imageUtils.js";
-import { gradeWrittenAnswers, submitExamAttempt } from "./examApi";
+import { gradeWrittenAnswers, submitExamAttempt, getShopInventory, spendHintToken } from "./examApi";
 import ExamResults from "./ExamResults";
 import { useOverlayBackClose } from "../../hooks/useOverlayBackClose.js";
 import "./exam.css";
@@ -34,6 +34,24 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
   const config = payload?.config || {};
   const timed = (config.timeLimitMin || 0) > 0;
   const practiceMode = config.mode === "practice";
+
+  useEffect(() => {
+    if (!practiceMode) return;
+    getShopInventory()
+      .then((d) => setHintCount(d.hintTokens || 0))
+      .catch(() => {});
+  }, [practiceMode]);
+
+  const useHint = useCallback(async () => {
+    const q = items?.[idx];
+    if (!q || q.type !== "mcq" || locked[idx] || elims[idx] || hintCount < 1) return;
+    try {
+      const d = await spendHintToken();
+      setHintCount(d.hintTokens ?? hintCount - 1);
+      const wrong = Object.keys(q.options || {}).filter((k) => k !== q.correct).sort(() => Math.random() - 0.5).slice(0, 2);
+      setElims((m) => ({ ...m, [idx]: wrong }));
+    } catch { /* offline or out of tokens — no spend, no hint */ setHintCount((c) => Math.max(0, c)); }
+  }, [items, idx, locked, elims, hintCount]);
   const isDaily = config.daily === true;
   // Sessions are scoped per challenge so a solo attempt on the same exam
   // can't wrongly resume inside a challenge (or the reverse).
@@ -49,6 +67,8 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
   const [scratch, setScratch] = useState({}); // { [idx]: rough work text — saved, never graded
   const [flagged, setFlagged] = useState(new Set());
   const [locked, setLocked] = useState({}); // practice mode: answered-and-revealed
+  const [elims, setElims] = useState({});     // idx → eliminated mcq keys (hint token)
+  const [hintCount, setHintCount] = useState(0);
   const [timeLeft, setTimeLeft] = useState(limitMs);
   const [elapsed, setElapsed] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -667,7 +687,7 @@ function writtenSummary(byType) {
   return written > 0 ? ` ${written} written answer${written > 1 ? "s" : ""} will be AI-marked.` : "";
 }
 
-function AnswerInput({ q, value, photo, scratch, locked, practiceMode, onChange, onPhoto, onScratch }) {
+function AnswerInput({ q, value, photo, scratch, locked, practiceMode, eliminated = [], onChange, onPhoto, onScratch }) {
   const fileRef = useRef(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoErr, setPhotoErr] = useState(null);

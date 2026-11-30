@@ -35,3 +35,16 @@ export function declineDuel(duelId) {
 export function getMyDuels() {
   return req("/api/arena/duel/mine");
 }
+
+export function getStreakPair() {
+  return req("/api/arena/streakpair");
+}
+export function inviteStreakPair(userId) {
+  return req("/api/arena/streakpair/invite", { method: "POST", body: { userId } });
+}
+export function respondStreakPair(pairId, accept) {
+  return req("/api/arena/streakpair/respond", { method: "POST", body: { pairId, accept } });
+}
+export function endStreakPair(pairId) {
+  return req("/api/arena/streakpair/end", { method: "POST", body: { pairId } });
+}
