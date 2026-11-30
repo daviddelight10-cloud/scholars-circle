@@ -170,6 +170,29 @@
   border-color: rgba(255, 255, 255, 0.07);
 }
 
+/* Elevated chat row — the blue counterpart to the gold Explain hero */
+.pss-row.chat {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(79, 142, 247, 0.45);
+  background: linear-gradient(135deg, rgba(79, 142, 247, 0.16) 0%, rgba(99, 102, 241, 0.12) 60%, rgba(79, 142, 247, 0.07) 100%);
+  box-shadow: 0 3px 14px rgba(79, 142, 247, 0.18);
+  padding: 13px 12px;
+}
+.pss-row.chat:hover {
+  background: linear-gradient(135deg, rgba(79, 142, 247, 0.22) 0%, rgba(99, 102, 241, 0.16) 60%, rgba(79, 142, 247, 0.1) 100%);
+  border-color: rgba(79, 142, 247, 0.65);
+  box-shadow: 0 4px 18px rgba(79, 142, 247, 0.26);
+}
+.pss-row.chat .pss-chev {
+  color: #4f8ef7;
+}
+.pss-ico.chat {
+  background: linear-gradient(135deg, #4f8ef7, #6366f1);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(79, 142, 247, 0.4);
+}
+
 .pss-ico {
   width: 36px;
   height: 36px;

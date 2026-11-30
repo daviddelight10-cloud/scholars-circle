@@ -6962,10 +6962,10 @@ Passage:
                     <div className="pss-label">Ask</div>
                     <button
                       onClick={openChatDirect}
-                      className="pss-row"
+                      className="pss-row chat"
                       style={{ animationDelay: "130ms", marginBottom: 14 }}
                     >
-                      <span className="pss-ico blue"><IcoChat /></span>
+                      <span className="pss-ico chat"><IcoChat /></span>
                       <span className="pss-row-main">
                         <div className="pss-row-title">Chat with AI</div>
                         <span className="pss-row-sub">
