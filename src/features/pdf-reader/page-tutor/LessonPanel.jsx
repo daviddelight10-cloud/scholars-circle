@@ -300,17 +300,6 @@ export default function LessonPanel({ T, page, tutor, onAskVoice, onSeeOnPage, o
 
         <RecallStep T={T} recall={les.recall} onGraded={tutor.logRecall} />
 
-        <button
-          onClick={onAskVoice}
-          style={{
-            padding: "12px 14px", borderRadius: 10, border: "none",
-            background: "#4F8EF7", color: "#fff", fontSize: 13, fontWeight: 700,
-            cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-          }}
-        >
-          🎙️ Ask a question about this page
-        </button>
-
         <div style={{ textAlign: "center", paddingBottom: 4 }}>
           {!reportOpen ? (
             <button onClick={() => setReportOpen(true)} style={{ background: "none", border: "none", color: T.muted, fontSize: 11, cursor: "pointer", fontFamily: "inherit", textDecoration: "underline" }}>

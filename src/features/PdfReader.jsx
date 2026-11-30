@@ -10,6 +10,17 @@ import { useVoiceSession } from "../features/voice-tutor/useVoiceSession.js";
 import VoiceOrb from "../features/voice-tutor/VoiceOrb.jsx";
 import TranscriptOverlay from "../features/voice-tutor/TranscriptOverlay.jsx";
 import { VOICE_STATES, COLORS } from "../features/voice-tutor/voiceConfig.js";
+import "./pdf-study-sheet.css";
+
+// Line-icon system for the study sheet — consistent SVGs, no emoji.
+const PssSvg = ({ children, size = 17 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+);
+const IcoSpark = ({ size }) => <PssSvg size={size}><path d="M12 3 L13.8 9.2 L20 11 L13.8 12.8 L12 19 L10.2 12.8 L4 11 L10.2 9.2 Z" /></PssSvg>;
+const IcoCycle = ({ size }) => <PssSvg size={size}><path d="M20 12a8 8 0 1 1-2.3-5.7" /><path d="M20 3v4.3h-4.3" /></PssSvg>;
+const IcoLock = ({ size }) => <PssSvg size={size}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></PssSvg>;
+const IcoChat = ({ size }) => <PssSvg size={size}><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z" /></PssSvg>;
+const IcoBolt = ({ size = 13 }) => <PssSvg size={size}><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12z" /></PssSvg>;
 import {
   recordPracticeResult, recordPracticeSession,
 } from "../lib/studyHistory.js";
@@ -6777,7 +6788,7 @@ Passage:
                               fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: 0,
                               opacity: pageTutor.lesson?.lesson?.sections?.length ? 1 : 0.4,
                             }}
-                          >🧠</button>
+                          ><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="5" cy="12" r="2.5" /><circle cx="19" cy="5" r="2.5" /><circle cx="19" cy="19" r="2.5" /><path d="M7.3 10.9 16.7 6.1M7.3 13.1 16.7 17.9" /></svg></button>
                         )}
                       </>
                     ) : (
@@ -6833,37 +6844,24 @@ Passage:
                 <>
 
                 {aiUsage && !aiUsage.isActivated && (
-                  <div style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "8px 12px",
-                    margin: "0 12px 8px",
-                    borderRadius: 8,
-                    background: "rgba(250, 204, 21, 0.1)",
-                    border: "1px solid rgba(250, 204, 21, 0.3)",
-                    fontSize: 12,
-                    color: "#facc15",
-                  }}>
-                    <span>⚡ AI requests remaining today: {Math.max(0, aiUsage.limit - aiUsage.used)}/{aiUsage.limit}</span>
-                    <span style={{ fontSize: 10, opacity: 0.7 }}>Upgrade for unlimited</span>
+                  <div className="pss-banner">
+                    <IcoBolt />
+                    <span className="pss-banner-text">{Math.max(0, aiUsage.limit - aiUsage.used)} of {aiUsage.limit} AI credits left today</span>
+                    <span className="pss-meter">
+                      <span className="pss-meter-fill" style={{ display: "block", width: `${Math.round((Math.max(0, aiUsage.limit - aiUsage.used) / Math.max(1, aiUsage.limit)) * 100)}%` }} />
+                    </span>
                   </div>
                 )}
 
                   {propResourceId && (
-                    <div role="tablist" aria-label="Study tools" style={{ display: "flex", gap: 6, padding: "0 12px 8px" }}>
+                    <div role="tablist" aria-label="Study tools" className="pss-tabs">
                       {[["tools", "Tools"], ["deck", `Deck${studyDeck.items.length ? ` (${studyDeck.items.length})` : ""}`]].map(([id, label]) => (
                         <button
                           key={id}
                           role="tab"
                           aria-selected={studyTab === id}
                           onClick={() => setStudyTab(id)}
-                          style={{
-                            flex: 1, height: 36, borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 700, fontFamily: "inherit",
-                            border: `1px solid ${studyTab === id ? T.accent : T.border}`,
-                            background: studyTab === id ? T.accent : "transparent",
-                            color: studyTab === id ? "#fff" : T.muted,
-                          }}
+                          className={`pss-tab${studyTab === id ? " on" : ""}`}
                         >{label}</button>
                       ))}
                     </div>
@@ -6887,7 +6885,7 @@ Passage:
                       const C = 2 * Math.PI * 15;
                       const pct = Math.min(1, pageTutor.lessonPages.size / numPages);
                       return (
-                        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "2px 2px 6px", animation: "sc-fade-in-up .35s ease both" }}>
+                        <div className="pss-progress">
                           <svg width="32" height="32" viewBox="0 0 36 36">
                             <defs>
                               <linearGradient id="pt-ring-grad" x1="0" y1="0" x2="1" y2="1">
@@ -6901,8 +6899,8 @@ Passage:
                               style={{ transition: "stroke-dashoffset .6s ease" }} />
                           </svg>
                           <div>
-                            <div style={{ fontSize: 12, fontWeight: 700, color: T.text }}>{pageTutor.lessonPages.size}/{numPages} pages tutored</div>
-                            <div style={{ fontSize: 10.5, color: T.muted }}>Lessons are shared with everyone reading this doc</div>
+                            <div className="pss-progress-title">{pageTutor.lessonPages.size}/{numPages} pages tutored</div>
+                            <div className="pss-progress-sub">Lessons are shared with everyone reading this doc</div>
                           </div>
                         </div>
                       );
@@ -6910,30 +6908,19 @@ Passage:
 
                     {/* ── Learn ── */}
                     {propResourceId && (
-                      <div style={{ fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.07em", color: T.muted, margin: "12px 2px 4px" }}>Learn</div>
+                      <div className="pss-label">Learn</div>
                     )}
                     {propResourceId && (
                       <button
                         onClick={handleExplain}
                         disabled={pageTutor.status === "loading"}
-                        style={{
-                          position: "relative", overflow: "hidden",
-                          display: "flex", alignItems: "center", gap: 10,
-                          width: "100%", padding: "13px 14px", borderRadius: 14,
-                          border: "none",
-                          background: "linear-gradient(135deg, #FFC24B 0%, #F5A623 55%, #E8940C 100%)",
-                          boxShadow: "0 4px 18px rgba(245,166,35,0.35)",
-                          color: "#1B212D",
-                          cursor: "pointer", textAlign: "left", fontFamily: "inherit",
-                          opacity: pageTutor.status === "loading" ? 0.7 : 1,
-                          animation: "sc-fade-in-up .35s ease both", animationDelay: "50ms",
-                        }}
+                        className="pss-hero"
                       >
                         <div className="sc-shimmer-bar" style={{ position: "absolute", inset: 0, opacity: 0.22, pointerEvents: "none" }} />
-                        <span style={{ fontSize: 18 }}>✨</span>
-                        <span style={{ flex: 1 }}>
-                          <div style={{ fontSize: 14, fontWeight: 800 }}>Explain this page</div>
-                          <div style={{ fontSize: 11, opacity: 0.75, fontWeight: 600 }}>
+                        <span className="pss-hero-ico"><IcoSpark size={19} /></span>
+                        <span className="pss-hero-main">
+                          <div className="pss-hero-title">Explain this page</div>
+                          <div className="pss-hero-sub">
                             Simple walkthrough + audio · page {currentPage}
                           </div>
                         </span>
@@ -6945,106 +6932,48 @@ Passage:
                     {propResourceId && (pageTutor.reviewItems.length >= 3 ? (
                       <button
                         onClick={() => setStudyView("review")}
-                        className="sc-tool-card"
-                        style={{
-                          display: "flex", alignItems: "center", gap: 10, marginTop: 8,
-                          width: "100%", padding: "12px 14px", borderRadius: 12,
-                          border: `1px solid ${dueCount > 0 ? "rgba(245,166,35,0.5)" : T.border}`,
-                          background: dueCount > 0 ? "rgba(245,166,35,0.07)" : T.hover,
-                          cursor: "pointer", textAlign: "left", fontFamily: "inherit",
-                          animation: "sc-fade-in-up .35s ease both", animationDelay: "100ms",
-                        }}
+                        className={`pss-row${dueCount > 0 ? " due" : ""}`}
+                        style={{ animationDelay: "100ms" }}
                       >
-                        <div style={{ width: 36, height: 36, borderRadius: 10, flexShrink: 0, background: "rgba(245,166,35,0.14)", color: "#F5A623", fontSize: 17, display: "flex", alignItems: "center", justifyContent: "center" }}>🧠</div>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: 13, fontWeight: 700, color: T.text }}>Chapter review</div>
-                          <div style={{ fontSize: 11, lineHeight: 1.4, color: dueCount > 0 ? "#F5A623" : T.muted, fontWeight: dueCount > 0 ? 700 : 400 }}>
+                        <span className="pss-ico gold"><IcoCycle /></span>
+                        <span className="pss-row-main">
+                          <div className="pss-row-title">Chapter review</div>
+                          <span className={`pss-row-sub${dueCount > 0 ? " due" : ""}`}>
                             {dueCount > 0
-                              ? `⚡ ${dueCount} due now`
+                              ? `${dueCount} due now`
                               : `${pageTutor.reviewItems.length} questions across ${pageTutor.lessonPages.size} page${pageTutor.lessonPages.size !== 1 ? "s" : ""}`}
                             {lastReview ? <span style={{ color: T.muted, fontWeight: 400 }}> · Last: {lastReview.c}/{lastReview.t}</span> : ""}
-                          </div>
-                        </div>
-                        <span style={{ fontSize: 15, color: T.muted }}>›</span>
+                          </span>
+                        </span>
+                        <span className="pss-chev">›</span>
                       </button>
                     ) : (
-                      <div style={{
-                        display: "flex", alignItems: "center", gap: 10, marginTop: 8,
-                        width: "100%", padding: "12px 14px", borderRadius: 12,
-                        border: `1px dashed ${T.border}`, background: "transparent", opacity: 0.7,
-                        animation: "sc-fade-in-up .35s ease both", animationDelay: "100ms",
-                      }}>
-                        <div style={{ width: 36, height: 36, borderRadius: 10, flexShrink: 0, background: T.hover, fontSize: 17, display: "flex", alignItems: "center", justifyContent: "center" }}>🧠</div>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: 13, fontWeight: 700, color: T.muted }}>Chapter review</div>
-                          <div style={{ fontSize: 11, color: T.muted }}>Explain pages to unlock a mixed quiz</div>
-                        </div>
-                        <span style={{ fontSize: 12 }}>🔒</span>
+                      <div className="pss-row locked" style={{ animationDelay: "100ms" }}>
+                        <span className="pss-ico dim"><IcoCycle /></span>
+                        <span className="pss-row-main">
+                          <div className="pss-row-title">Chapter review</div>
+                          <span className="pss-row-sub">Explain pages to unlock a mixed quiz</span>
+                        </span>
+                        <span style={{ color: T.muted, flexShrink: 0, display: "flex" }}><IcoLock size={15} /></span>
                       </div>
                     ))}
 
                     {/* ── Ask ── */}
-                    <div style={{ fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.07em", color: T.muted, margin: "16px 2px 4px" }}>Ask</div>
+                    <div className="pss-label">Ask</div>
                     <button
                       onClick={openChatDirect}
-                      className="sc-tool-card"
-                      style={{
-                        display: "flex", alignItems: "center", gap: 10,
-                        width: "100%", padding: "12px 14px", borderRadius: 12,
-                        border: `1px solid ${T.border}`, background: T.hover,
-                        cursor: "pointer", textAlign: "left", fontFamily: "inherit",
-                        marginBottom: 8,
-                        animation: "sc-fade-in-up .35s ease both", animationDelay: "130ms",
-                      }}
+                      className="pss-row"
+                      style={{ animationDelay: "130ms", marginBottom: 14 }}
                     >
-                      <div style={{
-                        width: 36, height: 36, borderRadius: 10, flexShrink: 0,
-                        background: "rgba(79,142,247,0.14)", color: "#4F8EF7", fontSize: 17,
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                      }}>
-                        💬
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: T.text }}>Chat with AI</div>
-                        <div style={{ fontSize: 11, color: T.muted, lineHeight: 1.4 }}>
+                      <span className="pss-ico blue"><IcoChat /></span>
+                      <span className="pss-row-main">
+                        <div className="pss-row-title">Chat with AI</div>
+                        <span className="pss-row-sub">
                           Ask about this page — or circle anything to ask directly.
-                        </div>
-                      </div>
-                      <span style={{ fontSize: 15, color: T.muted }}>›</span>
+                        </span>
+                      </span>
+                      <span className="pss-chev">›</span>
                     </button>
-
-                    {/* Voice Tutor — one-tap, uses saved voice prefs */}
-                    {propResourceId && (
-                      <button
-                        onClick={() => handleVoiceStart()}
-                        disabled={voice.state === VOICE_STATES.CONNECTING}
-                        className="sc-tool-card"
-                        style={{
-                          display: "flex", alignItems: "center", gap: 10,
-                          width: "100%", padding: "10px 14px", borderRadius: 12,
-                          border: `1px solid ${T.border}`, background: "transparent",
-                          cursor: "pointer", textAlign: "left", fontFamily: "inherit",
-                          marginBottom: 14,
-                          opacity: voice.state === VOICE_STATES.CONNECTING ? 0.6 : 1,
-                          animation: "sc-fade-in-up .35s ease both", animationDelay: "160ms",
-                        }}
-                      >
-                        <div style={{
-                          width: 30, height: 30, borderRadius: 8, flexShrink: 0,
-                          background: T.accent, color: "white", fontSize: 14,
-                          display: "flex", alignItems: "center", justifyContent: "center",
-                        }}>
-                          🎙️
-                        </div>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: 12.5, fontWeight: 700, color: T.text }}>
-                            {voice.state === VOICE_STATES.CONNECTING ? "Connecting…" : "Voice Tutor"}
-                          </div>
-                          <div style={{ fontSize: 10.5, color: T.muted }}>Hands-free · {voiceName}</div>
-                        </div>
-                        <span style={{ fontSize: 14, color: T.muted }}>›</span>
-                      </button>
-                    )}
                     {voice.error && (
                       <div style={{ ...s.studyErrorBox, marginBottom: 12 }}>{voice.error}</div>
                     )}

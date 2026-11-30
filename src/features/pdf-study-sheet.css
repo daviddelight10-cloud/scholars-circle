@@ -1,0 +1,240 @@
+/* AI Study Tools sheet — clean visual system (replaces inline-style sprawl) */
+
+/* ── Usage banner: slim meter instead of a shouting box ─────────────── */
+.pss-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(250, 204, 21, 0.07);
+  border: 1px solid rgba(250, 204, 21, 0.22);
+  color: #facc15;
+}
+.pss-banner-text {
+  flex: 1;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.pss-meter {
+  display: block;
+  width: 52px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(250, 204, 21, 0.18);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.pss-meter-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #facc15, #f59e0b);
+  transition: width 0.4s ease;
+}
+
+/* ── Segmented control (Tools / Deck) ───────────────────────────────── */
+.pss-tabs {
+  display: flex;
+  gap: 2px;
+  margin: 0 14px 10px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.pss-tab {
+  flex: 1;
+  height: 34px;
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  background: transparent;
+  color: var(--app-dim, #8a90b8);
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.pss-tab.on {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--app-text, #eef0ff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.pss-tab:active {
+  transform: scale(0.98);
+}
+
+/* ── Section labels ─────────────────────────────────────────────────── */
+.pss-label {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--app-dim, #8a90b8);
+  margin: 16px 2px 6px;
+}
+.pss-label:first-child {
+  margin-top: 10px;
+}
+
+/* ── Hero action (Explain this page) ────────────────────────────────── */
+.pss-hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: none;
+  background: linear-gradient(135deg, #ffc24b 0%, #f5a623 55%, #e8940c 100%);
+  box-shadow: 0 4px 18px rgba(245, 166, 35, 0.32);
+  color: #1b212d;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  animation: sc-fade-in-up 0.35s ease both;
+  animation-delay: 50ms;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.pss-hero:active {
+  transform: scale(0.985);
+}
+.pss-hero:disabled {
+  opacity: 0.65;
+}
+.pss-hero-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(27, 33, 45, 0.14);
+  color: #1b212d;
+}
+.pss-hero-main {
+  flex: 1;
+  position: relative;
+}
+.pss-hero-title {
+  font-size: 14px;
+  font-weight: 800;
+}
+.pss-hero-sub {
+  font-size: 11px;
+  opacity: 0.72;
+  font-weight: 600;
+  margin-top: 1px;
+}
+
+/* ── Standard tool rows ─────────────────────────────────────────────── */
+.pss-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 12px;
+  margin-top: 6px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.035);
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  animation: sc-fade-in-up 0.35s ease both;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.pss-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.pss-row:active {
+  transform: scale(0.985);
+}
+.pss-row.due {
+  border-color: rgba(245, 166, 35, 0.45);
+  background: rgba(245, 166, 35, 0.06);
+}
+.pss-row.locked {
+  border-style: dashed;
+  background: transparent;
+  opacity: 0.65;
+  cursor: default;
+}
+.pss-row.locked:hover {
+  border-color: rgba(255, 255, 255, 0.07);
+}
+
+.pss-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pss-ico.gold {
+  background: rgba(245, 166, 35, 0.14);
+  color: #f5a623;
+}
+.pss-ico.blue {
+  background: rgba(79, 142, 247, 0.14);
+  color: #4f8ef7;
+}
+.pss-ico.dim {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--app-dim, #8a90b8);
+}
+
+.pss-row-main {
+  flex: 1;
+  min-width: 0;
+}
+.pss-row-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--app-text, #eef0ff);
+}
+.pss-row.locked .pss-row-title {
+  color: var(--app-dim, #8a90b8);
+}
+.pss-row-sub {
+  display: block;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--app-dim, #8a90b8);
+  margin-top: 1px;
+}
+.pss-row-sub.due {
+  color: #f5a623;
+  font-weight: 700;
+}
+.pss-chev {
+  font-size: 15px;
+  color: var(--app-dim, #8a90b8);
+  flex-shrink: 0;
+}
+
+/* ── Progress ring row ──────────────────────────────────────────────── */
+.pss-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 2px 8px;
+  animation: sc-fade-in-up 0.35s ease both;
+}
+.pss-progress-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--app-text, #eef0ff);
+}
+.pss-progress-sub {
+  font-size: 10.5px;
+  color: var(--app-dim, #8a90b8);
+}
