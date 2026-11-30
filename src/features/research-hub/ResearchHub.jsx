@@ -71,6 +71,17 @@ const folderMatchesSearch = (f, q) => {
   return hay.includes(q);
 };
 
+// Documents are hunted by course code above everything — "BCH 201" is the
+// exam-season query — so the haystack covers it plus tags and description,
+// not just title/subject.
+const pdfMatchesSearch = (r, q) => {
+  if (!q) return true;
+  const needle = q.toLowerCase();
+  const hay = [r.title, r.subject, r.courseCode, r.description, ...(r.tags || [])]
+    .filter(Boolean).join(" ").toLowerCase();
+  return hay.includes(needle);
+};
+
 const ownerMatchesSearch = (f, q) => {
   return (ownerDisplayName(f) || "").toLowerCase().includes(q);
 };
@@ -1799,7 +1810,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
 
   const visibleResources = useMemo(() => {
     let list = (tabResources || []).filter((r) => {
-      const matchesSearch = search === "" || r.title.toLowerCase().includes(search.toLowerCase()) || r.subject.toLowerCase().includes(search.toLowerCase());
+      const matchesSearch = search === "" || pdfMatchesSearch(r, search);
       // Filter matching folds case — user-typed values fragment across
       // casing ("BIOCHEMISTRY" vs "biochemistry") but mean one thing.
       const matchesUni = filters.university === "all" || eqFold(r.university?.name, filters.university);
@@ -1814,7 +1825,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     });
     if (list.length === 0 && filters.semester !== "all" && (tabResources || []).length > 0) {
       list = (tabResources || []).filter((r) => {
-        const matchesSearch = search === "" || r.title.toLowerCase().includes(search.toLowerCase()) || r.subject.toLowerCase().includes(search.toLowerCase());
+        const matchesSearch = search === "" || pdfMatchesSearch(r, search);
         const matchesUni = filters.university === "all" || eqFold(r.university?.name, filters.university);
         const matchesDept = filters.department === "all" || eqFold(r.department, filters.department) || (r.resourceDepts && r.resourceDepts.some((rd) => eqFold(rd.department.name, filters.department)));
         const matchesLevel = filters.level === "all" || r.level === filters.level;
@@ -1948,9 +1959,7 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     if (!search) return null;
     const q = search.toLowerCase();
     const folders = communityFolders.filter((f) => folderMatchesSearch(f, q));
-    const pdfs = communityPdfs.filter((r) =>
-      (r.title || "").toLowerCase().includes(q) || (r.subject || "").toLowerCase().includes(q)
-    );
+    const pdfs = communityPdfs.filter((r) => pdfMatchesSearch(r, q));
     const people = peopleMatches.length;
     return { all: folders.length + pdfs.length + people, folders: folders.length, pdfs: pdfs.length, people };
   }, [search, communityFolders, communityPdfs, peopleMatches]);
