@@ -149,21 +149,43 @@ async function canonicalFieldValue(field, value) {
 // GET /api/resources - List resources with filters
 router.get("/", requireAuth, async (req, res) => {
   try {
-    const { search, type, subject, department, level, semester, universityId, courseCode, mine } = req.query;
+    const { search, type, subject, department, level, semester, universityId, university, courseCode, mine, tags, feed, take: takeRaw, cursor } = req.query;
 
+    // Pagination + feed split — browse mode loads the user's school corpus
+    // fully (naturally bounded) plus a windowed newest-first global stream,
+    // so the initial payload stays flat as the catalog grows. Legacy callers
+    // (no feed/take) get the full list exactly as before.
+    const take = Math.min(parseInt(takeRaw, 10) || 0, 200);
+    let userUniId = null;
+    if (feed) {
+      const prof = await prisma.userProfile.findUnique({ where: { userId: req.user.sub }, select: { universityId: true } });
+      userUniId = prof?.universityId || null;
+    }
+
+    // Filter matching folds case — user-typed values fragment across casing
+    // ("BIOCHEMISTRY" vs "biochemistry") but mean one thing.
     const where = {
       ...(mine === "1" && { uploadedBy: req.user.sub }),
       ...(search && {
         OR: [
           { title: { contains: search, mode: "insensitive" } },
           { subject: { contains: search, mode: "insensitive" } },
+          { courseCode: { contains: search, mode: "insensitive" } },
+          { description: { contains: search, mode: "insensitive" } },
         ],
       }),
+      // Tag filters use OR semantics — a student hunting cat materials
+      // wants cat1 OR cat2, not files tagged with both.
+      ...(tags && { tags: { hasSome: String(tags).split(",").map((t) => t.trim()).filter(Boolean) } }),
       ...(type && type !== "all" && { contentType: type }),
-      ...(subject && subject !== "all" && { subject }),
+      ...(subject && subject !== "all" && { subject: { equals: subject, mode: "insensitive" } }),
       ...(level && level !== "all" && { level }),
       ...(semester && semester !== "all" && { semester }),
       ...(universityId && universityId !== "all" && { universityId }),
+      ...(university && university !== "all" && { university: { name: { equals: university, mode: "insensitive" } } }),
+      ...(feed === "uni" && userUniId && { universityId: userUniId }),
+      ...(feed === "uni" && !userUniId && { universityId: "__none__" }), // no school → empty uni feed
+      ...(feed === "global" && userUniId && { OR: [{ universityId: null }, { universityId: { not: userUniId } }] }),
       ...(courseCode && courseCode !== "all" && { courseCode }),
       ...(department && department !== "all" && {
         OR: [
@@ -215,8 +237,17 @@ router.get("/", requireAuth, async (req, res) => {
         },
       },
       orderBy: { createdAt: "desc" },
+      ...(take > 0 && {
+        take: take + 1, // one extra row is the hasMore probe
+        ...(cursor && { cursor: { id: cursor }, skip: 1 }),
+      }),
     });
 
+    if (take > 0) {
+      const hasMore = resources.length > take;
+      const items = hasMore ? resources.slice(0, take) : resources;
+      return res.json({ items, nextCursor: hasMore ? items[items.length - 1]?.id || null : null });
+    }
     res.json(resources);
   } catch (error) {
     console.error("Error fetching resources:", error);

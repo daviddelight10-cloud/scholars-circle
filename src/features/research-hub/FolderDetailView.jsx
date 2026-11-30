@@ -680,6 +680,8 @@ export default function FolderDetailView({
         mcqProgress={mcqProgress}
         guidedProgress={guidedProgress}
         onJoinLive={onJoinLive}
+        dueByResource={dueByResource}
+        onSpacedReview={onSpacedReview}
       />
 
       {/* Guided-study extraction indicator — persists until study opens */}

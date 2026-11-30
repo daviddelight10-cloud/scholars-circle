@@ -186,6 +186,8 @@ export default function PracticeSheet({
   guidedProgress,
   onJoinLive,
   onSaveMaterial,
+  dueByResource = {},
+  onSpacedReview,
 }) {
   const { modalProps, focusRef } = useModalA11y({
     isOpen: !!file,
@@ -533,8 +535,32 @@ export default function PracticeSheet({
   });
 
   // One smart "next step" — always leads with practice questions
+  // Due-for-recall items for this file — review items key off the document
+  // itself, its generated variants, or per-user decks, so collect every id.
+  const dueInfo = (() => {
+    if (!file) return { count: 0, ids: [] };
+    const ids = [file.id];
+    for (const v of Object.values(file.variants || {})) if (v?.id) ids.push(v.id);
+    let count = 0;
+    for (const id of ids) count += dueByResource[id] || 0;
+    return { count, ids };
+  })();
+
+  // Memory commitments coming due outrank every other next step — a file
+  // with due items is not a document, it's a recall appointment.
   let hero;
-  if (!mcq) {
+  if (dueInfo.count > 0 && onSpacedReview) {
+    hero = {
+      key: "recall",
+      name: `${dueInfo.count} due for recall`,
+      badge: "Memory fading",
+      sub: "Catch these now and they stick for weeks — skip and they slip further",
+      cta: "Review due now",
+      icon: <IcoBolt size={21} />,
+      run: () => onSpacedReview(dueInfo.ids),
+      recall: true,
+    };
+  } else if (!mcq) {
     hero = { key: "make", name: "Practice questions", badge: "Start here", sub: heroSub, cta: generating ? "Generating…" : "Generate questions", icon: <IcoBolt size={21} />, run: () => onGenerate?.(file, "mcqs"), disabled: generating };
   } else if (mastered && canExtract) {
     hero = { key: "exam", name: "Take a mock exam", badge: "Start here", sub: `${mcqPct}% learned — test yourself under exam conditions`, cta: "Start mock exam", icon: <IcoClipboard size={21} />, run: () => onExamSimulation?.(exam || file), alt: { label: "Keep practising", run: () => onOpen(mcq.shareToken) } };

@@ -115,6 +115,9 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     return true;
   });
   const [resourcesError, setResourcesError] = useState(null);
+  const [resourcesCursor, setResourcesCursor] = useState(null);
+  const [resourcesHasMore, setResourcesHasMore] = useState(false);
+  const [resourcesLoadingMore, setResourcesLoadingMore] = useState(false);
   const [search, setSearch] = useState("");
   const [librarySearch, setLibrarySearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -428,9 +431,54 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     }
   };
 
+  // Server-driven hunting params — at catalog scale, the document being
+  // hunted usually sits outside the browse window, so search/filters/tags
+  // must query the server rather than filter what's loaded.
+  const buildHuntParams = () => {
+    const params = new URLSearchParams();
+    if (search) params.set("search", search);
+    for (const k of ["university", "department", "level", "semester", "subject"]) {
+      if (filters[k] && filters[k] !== "all") params.set(k, filters[k]);
+    }
+    if (communityTags.length > 0) params.set("tags", communityTags.join(","));
+    return params;
+  };
+  const huntActive = () =>
+    !!(search || communityTags.length > 0 || ["university", "department", "level", "semester", "subject"].some((k) => filters[k] && filters[k] !== "all"));
+
   const fetchResources = async () => {
     setResourcesError(null);
     const cacheKey = "sc_resources_list";
+
+    if (huntActive()) {
+      setResourcesLoading(true);
+      try {
+        const params = buildHuntParams();
+        params.set("take", "150");
+        const response = await fetch(`${API_BASE}/api/resources?${params}`, { headers: getAuthHeaders() });
+        if (response.ok) {
+          const data = await response.json();
+          const items = Array.isArray(data) ? data : data.items || [];
+          setResources(items);
+          setResourcesCursor(Array.isArray(data) ? null : data.nextCursor || null);
+          setResourcesHasMore(!Array.isArray(data) && !!data.nextCursor);
+        } else if (response.status === 401) {
+          setResourcesError("Your session has expired. Please log in again.");
+        } else {
+          setResourcesError(`Failed to load materials (HTTP ${response.status}).`);
+        }
+      } catch (err) {
+        console.error("Failed to fetch resources:", err);
+        setResourcesError("Network error — could not reach the server. Check your connection and try again.");
+      } finally {
+        setResourcesLoading(false);
+      }
+      return;
+    }
+
+    // Browse mode — cache-first for instant revisits. The payload is
+    // bounded by design: the user's school corpus fully (naturally small)
+    // plus a newest-first window of the global stream.
     try {
       const raw = localStorage.getItem(cacheKey);
       if (raw) {
@@ -444,19 +492,42 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
     } catch {}
     setResourcesLoading(true);
     try {
-      const response = await fetch(`${API_BASE}/api/resources`, { headers: getAuthHeaders() });
-      if (response.ok) {
-        const data = await response.json();
+      const [uniRes, globalRes, mineRes] = await Promise.all([
+        fetch(`${API_BASE}/api/resources?feed=uni`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE}/api/resources?feed=global&take=120`, { headers: getAuthHeaders() }),
+        // Own uploads are My Space content regardless of school tagging —
+        // the feeds can't guarantee them, so they load as their own
+        // (naturally bounded) stream.
+        fetch(`${API_BASE}/api/resources?mine=1`, { headers: getAuthHeaders() }),
+      ]);
+      if (uniRes.ok && globalRes.ok) {
+        const uniData = await uniRes.json();
+        const globalData = await globalRes.json();
+        const mineData = mineRes.ok ? await mineRes.json() : [];
+        const merged = [
+          ...(Array.isArray(mineData) ? mineData : []),
+          ...(Array.isArray(uniData) ? uniData : []),
+          ...(globalData.items || []),
+        ];
+        // Feeds can overlap for school-less or cross-school own docs — dedupe by id.
+        const seen = new Set();
+        const data = merged.filter((r) => {
+          if (!r || !r.id || seen.has(r.id)) return false;
+          seen.add(r.id);
+          return true;
+        });
         setResources(data);
-        if (Array.isArray(data) && data.length > 0) {
+        setResourcesCursor(globalData.nextCursor || null);
+        setResourcesHasMore(!!globalData.nextCursor);
+        if (data.length > 0) {
           try { localStorage.setItem(cacheKey, JSON.stringify({ data, ts: Date.now() })); } catch {}
         } else {
           try { localStorage.removeItem(cacheKey); } catch {}
         }
-      } else if (response.status === 401) {
+      } else if (uniRes.status === 401 || globalRes.status === 401) {
         setResourcesError("Your session has expired. Please log in again.");
       } else {
-        setResourcesError(`Failed to load materials (HTTP ${response.status}).`);
+        setResourcesError("Failed to load materials — please try again.");
       }
     } catch (err) {
       console.error("Failed to fetch resources:", err);
@@ -465,6 +536,50 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
       setResourcesLoading(false);
     }
   };
+
+  // Continue the stream — hunting continues its filtered cursor, browse the
+  // global newest-first window. Appends rather than replacing.
+  const loadMoreResources = async () => {
+    if (!resourcesHasMore || !resourcesCursor || resourcesLoadingMore) return;
+    setResourcesLoadingMore(true);
+    try {
+      let url;
+      if (huntActive()) {
+        const params = buildHuntParams();
+        params.set("take", "150");
+        params.set("cursor", resourcesCursor);
+        url = `${API_BASE}/api/resources?${params}`;
+      } else {
+        url = `${API_BASE}/api/resources?feed=global&take=120&cursor=${encodeURIComponent(resourcesCursor)}`;
+      }
+      const response = await fetch(url, { headers: getAuthHeaders() });
+      if (response.ok) {
+        const data = await response.json();
+        const items = Array.isArray(data) ? data : data.items || [];
+        setResources((prev) => {
+          const seen = new Set(prev.map((r) => r.id));
+          return [...prev, ...items.filter((r) => r && r.id && !seen.has(r.id))];
+        });
+        setResourcesCursor(Array.isArray(data) ? null : data.nextCursor || null);
+        setResourcesHasMore(!Array.isArray(data) && !!data.nextCursor);
+      }
+    } catch (err) {
+      console.error("Failed to load more resources:", err);
+    } finally {
+      setResourcesLoadingMore(false);
+    }
+  };
+
+  // Hunting inputs refetch server-side — search debounced for typing,
+  // pills/tags near-instant. The first run is skipped because the mount
+  // effect owns the initial load.
+  const huntMountedRef = useRef(false);
+  useEffect(() => {
+    if (!huntMountedRef.current) { huntMountedRef.current = true; return; }
+    const t = setTimeout(() => fetchResources(), search ? 350 : 60);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, filters, communityTags]);
 
   const loadCached = (key) => {
     try {
@@ -503,11 +618,12 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
         }
         setBookmarkFolderMap(folderMap);
         saveCached(cacheKey, data);
-        // Private saved exams aren't returned by GET /resources — merge the
-        // bookmarked ones so they surface as loose materials in My Space.
+        // Bookmarked materials are My Space content — merge any the feeds
+        // missed (windowed streams only carry the newest global slice, and
+        // private saved exams never list publicly at all).
         setResources((prev) => {
           const have = new Set(prev.map((r) => r.id));
-          const missing = data.filter((r) => r.contentType === "exam" && !have.has(r.id));
+          const missing = data.filter((r) => !have.has(r.id));
           return missing.length ? [...missing, ...prev] : prev;
         });
       }
@@ -2731,7 +2847,8 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
                                 ))}
                               </div>
                             </div>
-                          ))
+                          ))}
+                          </>
                         )}
 
                         {/* Lecturers section */}
@@ -2822,7 +2939,12 @@ export default function ResearchHub({ onBack, onStreakUpdate, onXpUpdate, active
                             ))}
                             {!docsExpanded && visiblePdfs.length > DOCS_PAGE && (
                               <button className="mc-showall" onClick={() => setDocsExpanded(true)}>
-                                Show all {visiblePdfs.length} documents
+                                {resourcesHasMore ? "Show more documents" : `Show all ${visiblePdfs.length} documents`}
+                              </button>
+                            )}
+                            {docsExpanded && resourcesHasMore && (
+                              <button className="mc-showall" onClick={loadMoreResources} disabled={resourcesLoadingMore}>
+                                {resourcesLoadingMore ? "Loading…" : "Load more documents"}
                               </button>
                             )}
                           </>

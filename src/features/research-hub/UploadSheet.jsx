@@ -116,12 +116,27 @@ export default function UploadSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [up.fileVersion]);
 
-  // Focus + select the title once a file is staged so it can be typed over
+  // Gate: the form unlocks only once the file has finished processing.
+  // Before this fix, conversion completing mid-typing re-fired the prefill
+  // effects and stole focus back to the title field — users filling in the
+  // subject lost their input. The latch opens once and stays open through
+  // photo re-merges; only a fresh Replace relocks it.
+  const [formUnlocked, setFormUnlocked] = useState(false);
   useEffect(() => {
-    if (!up.file || isNote) return;
+    if (up.converting && up.photoFiles.length === 0) setFormUnlocked(false);
+  }, [up.converting, up.photoFiles.length]);
+  useEffect(() => {
+    if (up.file && !up.converting) setFormUnlocked(true);
+  }, [up.file, up.converting]);
+  const formReady = isNote ? noteContent.trim().length > 0 : (!!up.file && formUnlocked);
+
+  // Focus + select the title once the form unlocks — fires exactly once per
+  // file, before the user starts typing, so it can't steal focus mid-input.
+  useEffect(() => {
+    if (!formReady || isNote) return;
     const t = setTimeout(() => titleInputRef.current?.select(), 60);
     return () => clearTimeout(t);
-  }, [up.fileVersion, isNote]);
+  }, [formReady, isNote]);
 
   if (!show) return null;
 
@@ -345,8 +360,8 @@ export default function UploadSheet({
             <div className="mt-2 rounded-md bg-[#ef4444]/10 px-2.5 py-1.5 text-[10px] text-[#ef4444]">{up.genError}</div>
           )}
 
-          {/* ── Details — appear once something is staged ───────────────── */}
-          {staged && (
+          {/* ── Details — appear once processing has finished ───────────── */}
+          {formReady && (
             <>
               {/* Title */}
               <div className="mt-3">
@@ -480,7 +495,7 @@ export default function UploadSheet({
         </div>
 
         {/* ── Save bar — pinned at the sheet bottom ─────────────────────── */}
-        {staged && (
+        {formReady && (
           <div className="ups-savebar">
             {uploading && (
               <div className="mb-2">
