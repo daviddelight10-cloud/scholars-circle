@@ -120,6 +120,30 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
 
   const idle = done < goal && shownDue > 0;
 
+  // One coherent story for ring + CTA. The ring is the habit floor; due is
+  // the memory debt — when both speak at once they must not contradict.
+  const goalMet = done >= goal;
+  // Bound the ask: students decide by time cost, not card count, and large
+  // due numbers only shame. Chunk big debts into one session-sized piece —
+  // you never need to clear 87, you need to start.
+  const chunk = Math.min(shownDue, Math.max(goal, 20));
+  const ctaTitle = shownDue > 0
+    ? chunk < shownDue
+      ? `Start with ${chunk} — ${mins(chunk)}`
+      : `Review ${shownDue.toLocaleString()} due — ${mins(shownDue)}`
+    : "Practice in My Space";
+  const ctaSub = shownDue > 0
+    ? goalMet
+      ? "goal met — every extra card is banked memory"
+      : "memory fades fast — catch it today"
+    : done > 0
+      ? "all caught up — memory maintenance complete"
+      : "pick any file and dive in";
+  // Ring reconciliation: nothing due means the goal is unreachable today —
+  // an incomplete ring would indict the user for something they cannot fix.
+  // Caught-up reads as done.
+  const ringDone = goalMet || (shownDue === 0 && done > 0);
+
   return (
     <div className={`hm-hero${idle ? " idle" : ""}`}>
       <div className="hm-hero-glow" aria-hidden="true" />
@@ -146,10 +170,10 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
             <div className="hm-nudge">🏁 {masteryPull.name} — <b>{masteryPull.left}</b> card{masteryPull.left === 1 ? "" : "s"} from full mastery</div>
           )}
         </div>
-        <button className={`hm-ring${done >= goal ? " done" : ""}`} onClick={() => onOpenPlan?.(null)} aria-label={`Daily goal: ${done} of ${goal} reviewed today`}>
+        <button className={`hm-ring${ringDone ? " done" : ""}`} onClick={() => onOpenPlan?.(null)} aria-label={`Daily goal: ${done} of ${goal} reviewed today`}>
           <svg width="58" height="58" viewBox="0 0 54 54" aria-hidden="true">
             <circle cx="27" cy="27" r="22" fill="none" stroke="rgba(255,255,255,.14)" strokeWidth="5" />
-            <circle className="hm-ring-arc" cx="27" cy="27" r="22" fill="none" stroke={done >= goal ? "#3DDC97" : "url(#hm-grad)"} strokeWidth="5" strokeLinecap="round" strokeDasharray={RING_C} strokeDashoffset={RING_C * (1 - ringPct)} style={{ transition: "stroke-dashoffset .6s" }} />
+            <circle className="hm-ring-arc" cx="27" cy="27" r="22" fill="none" stroke={ringDone ? "#3DDC97" : "url(#hm-grad)"} strokeWidth="5" strokeLinecap="round" strokeDasharray={RING_C} strokeDashoffset={RING_C * (1 - ringPct)} style={{ transition: "stroke-dashoffset .6s" }} />
             <defs>
               <linearGradient id="hm-grad" x1="0" y1="0" x2="1" y2="1">
                 <stop offset="0%" stopColor="#FFC857" /><stop offset="100%" stopColor="#F5A623" />
@@ -180,8 +204,8 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
 
       <div className="hm-act">
         <button className={`hm-cta${idle ? " idle" : ""}`} onClick={() => onOpenSpace?.()}>
-          <span>{shownDue > 0 ? `Review ${shownDue.toLocaleString()} due in My Space` : "Practice in My Space"}</span>
-          <small>{shownDue > 0 ? "memory fades fast — catch it today" : "pick any file and dive in"}</small>
+          <span>{ctaTitle}</span>
+          <small>{ctaSub}</small>
         </button>
       </div>
     </div>
