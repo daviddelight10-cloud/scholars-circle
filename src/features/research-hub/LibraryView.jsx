@@ -153,28 +153,6 @@ export default function LibraryView({
     return arr; // "recent" = API order (updatedAt desc)
   };
 
-  if (selectedSubject) {
-    return (
-      <SubjectDetailView
-        subject={selectedSubject.subject}
-        level={selectedSubject.level}
-        resources={selectedSubject.resources}
-        onBack={() => setSelectedSubject(null)}
-        onOpen={onOpen}
-        onToggleBookmark={onToggleBookmark}
-        onShare={onShare}
-        bookmarkedIds={bookmarkedIds}
-        bookmarkBusyId={bookmarkBusyId}
-        mcqProgress={mcqProgress}
-        backLabel="My Space"
-        onStudySubject={onStudySubject}
-        onAdaptiveDrill={onAdaptiveDrill}
-        onExamSimulation={onExamSimulation}
-        onExamRegenerate={onExamRegenerate}
-      />
-    );
-  }
-
   const hasFolders = (filteredOwnFolders.length > 0 || filteredBookmarkedFolders.length > 0);
   const activeOwn = filteredOwnFolders.filter((f) => !archivedSet.has(f.id));
   const activeSaved = filteredBookmarkedFolders.filter((f) => !archivedSet.has(f.id));
@@ -220,6 +198,28 @@ export default function LibraryView({
       .map((f) => ({ id: f.id, name: f.name, courseCode: f.courseCode, due: dueByFolder[f.id] }))
       .sort((a, b) => b.due - a.due);
   }, [filteredOwnFolders, filteredBookmarkedFolders, dueByFolder, archivedSet]);
+
+  if (selectedSubject) {
+    return (
+      <SubjectDetailView
+        subject={selectedSubject.subject}
+        level={selectedSubject.level}
+        resources={selectedSubject.resources}
+        onBack={() => setSelectedSubject(null)}
+        onOpen={onOpen}
+        onToggleBookmark={onToggleBookmark}
+        onShare={onShare}
+        bookmarkedIds={bookmarkedIds}
+        bookmarkBusyId={bookmarkBusyId}
+        mcqProgress={mcqProgress}
+        backLabel="My Space"
+        onStudySubject={onStudySubject}
+        onAdaptiveDrill={onAdaptiveDrill}
+        onExamSimulation={onExamSimulation}
+        onExamRegenerate={onExamRegenerate}
+      />
+    );
+  }
 
   if (resourcesLoading) {
     return <LoadingState grid count={4} />;
