@@ -26,7 +26,7 @@ import pdfjsLib, { loadPdfJs } from "../lib/pdfjs.js";
 
 // ── Split modules (styles, palettes, prompts, persistence) ──────────────────
 import { THEMES, CHROME, INK_COLORS, HIGHLIGHT_COLORS, PEN_WIDTHS, HIGHLIGHT_WIDTHS } from "./pdf-reader/constants.js";
-import { INTENT_CHIPS, STARTER_CHIPS, QUIZ_NEXT_CHIPS, GROUNDING_STOPWORDS, TUTOR_SYSTEM, smartChipsFor, stripChipsLine } from "./pdf-reader/chatPrompts.js";
+import { INTENT_CHIPS, STARTER_CHIPS, QUIZ_NEXT_CHIPS, GROUNDING_STOPWORDS, TUTOR_SYSTEM, PAGE_TEACH_SYSTEM, smartChipsFor, stripChipsLine } from "./pdf-reader/chatPrompts.js";
 import {
   loadStored, saveStored, mergePageArrays, mergeBookmarkList, mergeReaderStats,
   getProxiedUrl, fetchProxiedPdf, idbGetFile, idbPutFile, idbDelFile,
@@ -2586,9 +2586,19 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     // Send the rendered page image instead (same fallback sendFollowUp uses).
     let pageImage = null;
     if (!pageText) { try { pageImage = await renderPageImage(pg); } catch {} }
+    // Student calibration — a 100-level and a 500-level need different
+    // vocabulary and assumed prior knowledge. One line of context is the
+    // cheapest personalization in teaching.
+    let studentNote = "";
+    try {
+      const raw = localStorage.getItem("sc_user_profile");
+      const prof = raw ? JSON.parse(raw)?.data?.profile : null;
+      const parts = [prof?.level, prof?.programme || prof?.department].filter(Boolean);
+      if (parts.length) studentNote = `\n[The student is in ${parts.join(", ")} — calibrate vocabulary, depth and assumed prior knowledge to them.]`;
+    } catch {}
     const prompt = pageImage
-      ? `Explain what page ${pg} of this document covers — teach it clearly, like a tutor.\n\n[Page ${pg} is attached as an image — it's a scanned page with no text layer, so read it visually and answer from the image.]`
-      : `Explain what page ${pg} of this document covers — teach it clearly, like a tutor.\n\n[Page ${pg} text:\n"""${(pageText || "").slice(0, 2500)}"""\n]`;
+      ? `${PAGE_TEACH_SYSTEM}${studentNote}\n\n---\n\nTeach me page ${pg} of this document.\n\n[Page ${pg} is attached as an image — it's a scanned page with no text layer, so read it visually and teach from the image.]`
+      : `${PAGE_TEACH_SYSTEM}${studentNote}\n\n---\n\nTeach me page ${pg} of this document.\n\n[Page ${pg} text:\n"""${(pageText || "").slice(0, 2500)}"""\n]`;
     try {
       await streamChatAnswer(prompt, pageImage, trimHistory(chatMessages, pg), { page: pg });
     } catch (err) {
@@ -5125,20 +5135,6 @@ Passage:
               title: "Ask Scholar to explain", sub: "Instant answer in chat",
               disabled: chatLoading,
               act: () => askAboutPage(pageHoldPop.page),
-            },
-            {
-              icon: "📚", tint: "rgba(79,142,247,0.16)",
-              title: "Teach me this page", sub: "Audio lesson, key points & quiz",
-              disabled: false,
-              act: () => {
-                const pg = pageHoldPop.page;
-                setPageHoldPop(null);
-                openStudyTools();
-                setStudyTab("tools");
-                setStudyView("lesson");
-                if (pg !== currentPage) goToPage(pg);
-                pageTutor.explain(pg);
-              },
             },
             {
               icon: "❓", tint: "rgba(61,214,140,0.16)",
