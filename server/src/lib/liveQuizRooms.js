@@ -4,6 +4,7 @@ import { prisma } from "../db.js";
 import { addLeagueXP, awardBadge } from "./badges.js";
 import { updateUniversalStreak } from "./streak.js";
 import { finalizeBattle, cancelBattle, teamPoints } from "./battles.js";
+import { finalizeDuel } from "./arenaDuels.js";
 
 // ── In-memory live-quiz room manager ─────────────────────────────────────────
 // Live room state is ephemeral (like voice sessions); a LiveQuizSession DB row
@@ -165,7 +166,7 @@ function publicParticipants(room) {
 
 // ── Room lifecycle ───────────────────────────────────────────────────────────
 
-export function createRoom({ hostId, hostName, resourceId, mcqResourceId, title, questions, settings, battle, maxPlayers, hostPremium }) {
+export function createRoom({ hostId, hostName, resourceId, mcqResourceId, title, questions, settings, battle, duel, maxPlayers, hostPremium }) {
   const code = generateCode();
   const room = {
     id: crypto.randomUUID(),
@@ -209,6 +210,7 @@ export function createRoom({ hostId, hostName, resourceId, mcqResourceId, title,
     createdAt: Date.now(),
     emptySince: null,
     battle: battle || null, // group-vs-group mode — see lib/battles.js
+    duel: duel || null, // 1v1 arena duel — see lib/arenaDuels.js
   };
   rooms.set(room.id, room);
   roomByCode.set(code, room.id);
@@ -295,6 +297,15 @@ function buildSnapshot(room, forUserId) {
   if (room.phase === "complete") {
     snap.complete = room.results;
   }
+  if (room.duel) {
+    snap.duel = {
+      id: room.duel.id,
+      hostId: room.duel.hostId,
+      opponentId: room.duel.opponentId,
+      hostName: room.duel.hostName || null,
+      opponentName: room.duel.opponentName || null,
+    };
+  }
   if (room.battle) {
     snap.battle = {
       id: room.battle.id,
@@ -326,6 +337,9 @@ export function registerParticipant(room, userId, username, avatar, opts = {}) {
     team = battleTeam(room, userId);
     if (!team) return { ok: false, error: "Only lineup members can join this battle" };
   }
+  if (room.duel && userId !== room.duel.hostId && userId !== room.duel.opponentId) {
+    return { ok: false, error: "This duel is between two players" };
+  }
   let p = room.participants.get(userId);
   if (p) {
     if (username && p.username === "Scholar") p.username = username;
@@ -341,7 +355,7 @@ export function registerParticipant(room, userId, username, avatar, opts = {}) {
     // A full lobby keeps the door open: joiners wait as spectators until a
     // seat frees (or the host upgrades). Battle rooms stay hard-capped —
     // lineups are the whole point.
-    if (room.battle) return { ok: false, error: "Room is full" };
+    if (room.battle || room.duel) return { ok: false, error: "Room is full" };
     waitlisted = true;
   }
   p = {
@@ -352,7 +366,7 @@ export function registerParticipant(room, userId, username, avatar, opts = {}) {
     ws: null,
     connected: false,
     connectedAt: 0,
-    spectator: (!!opts.spectator || waitlisted) && !room.battle,
+    spectator: (!!opts.spectator || waitlisted) && !room.battle && !room.duel,
     waitlisted,
     premium: !!opts.premium,
     left: false,
@@ -366,6 +380,13 @@ export function registerParticipant(room, userId, username, avatar, opts = {}) {
   };
   room.participants.set(userId, p);
   broadcast(room, { type: "lobby_state", participants: publicParticipants(room) });
+  // The opponent taking their seat flips the duel invite to live.
+  if (room.duel && userId === room.duel.opponentId) {
+    prisma.arenaDuel.updateMany({
+      where: { id: room.duel.id, status: "pending" },
+      data: { status: "live" },
+    }).catch(() => {});
+  }
   return { ok: true, participant: p };
 }
 
@@ -525,6 +546,12 @@ export function handleMessage(room, userId, msg) {
       // Battle rooms have no lobby host duties — any connected lineup member
       // can kick off once everyone's in.
       if (room.phase !== "lobby" || (!isHost && !room.battle)) return;
+      // A duel is head to head — nobody plays solo. The host can only start
+      // once the opponent has taken their seat.
+      if (room.duel && !room.participants.has(room.duel.opponentId)) {
+        send(p.ws, { type: "notice", text: "Waiting for your opponent to join…" });
+        return;
+      }
       startSession(room);
       return;
     case "answer":
@@ -1013,6 +1040,15 @@ async function completeSession(room) {
     };
     finalizeBattle(room).catch((e) => console.warn("[battle] finalize failed:", e?.message));
   }
+  if (room.duel) {
+    room.results.duel = {
+      hostId: room.duel.hostId,
+      opponentId: room.duel.opponentId,
+      hostName: room.duel.hostName || null,
+      opponentName: room.duel.opponentName || null,
+    };
+    finalizeDuel(room).catch((e) => console.warn("[duel] finalize failed:", e?.message));
+  }
 
   broadcast(room, { type: "complete", ...room.results });
 
@@ -1101,6 +1137,29 @@ function backToLobby(room) {
   room.phaseDeadline = null;
   room.results = null;
   room.dbId = null; // next game persists as a fresh session row
+
+  // Duel rematch: the completed round keeps its scores; the next completion
+  // finalizes a fresh ArenaDuel row, so every rematch is tracked and paid.
+  if (room.duel?.id) {
+    const duelRef = room.duel;
+    (async () => {
+      try {
+        const prev = await prisma.arenaDuel.findUnique({ where: { id: duelRef.id } });
+        if (prev && prev.status === "completed") {
+          const row = await prisma.arenaDuel.create({
+            data: {
+              hostId: duelRef.hostId, opponentId: duelRef.opponentId,
+              mcqResourceId: room.mcqResourceId, liveCode: room.code,
+              status: "live", numQuestions: room.settings.numQuestions,
+            },
+          });
+          duelRef.id = row.id;
+        }
+      } catch (e) {
+        console.warn("[duel] rematch round failed:", e?.message);
+      }
+    })();
+  }
   // reshuffle the pool so the next round isn't identical
   for (let i = room.allQuestions.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));

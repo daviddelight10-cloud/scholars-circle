@@ -4,8 +4,9 @@ import {
   ChevronLeft, Zap, Swords, Radio, Users, Timer, Trophy,
   ChevronRight, Flame, Share2,
 } from "lucide-react";
-import { getArenaSummary } from "./arenaApi.js";
+import { getArenaSummary, declineDuel } from "./arenaApi.js";
 import DailyChallengeSheet from "../exam/DailyChallengeSheet.jsx";
+import ArenaDuelSheet from "./ArenaDuelSheet.jsx";
 import { GoLiveSheet } from "../feed/Composer.jsx";
 import "./arena.css";
 
@@ -72,9 +73,11 @@ export default function ArenaHub({ token, subjects, onBack }) {
           <span className="arena-mode-ic"><Swords size={22} strokeWidth={2.2} /></span>
           <span className="arena-mode-t">
             <strong>Duel</strong>
-            <small>Live 1v1 — same questions, same time, winner takes the XP</small>
+            <small>Live 1v1 — same questions, same clock, winner takes +20 XP</small>
           </span>
-          <span className="arena-mode-badge soon">soon</span>
+          {(summary?.duels?.pending?.length || 0) > 0 && (
+            <span className="arena-mode-badge live"><i />{summary.duels.pending.length} invite{summary.duels.pending.length === 1 ? "" : "s"}</span>
+          )}
         </button>
 
         <button type="button" className="arena-mode golive" onClick={() => setSheet("live")}>
@@ -104,6 +107,59 @@ export default function ArenaHub({ token, subjects, onBack }) {
             </span>
             <ChevronRight size={16} className="arena-row-go" />
           </button>
+        </section>
+      )}
+
+      {/* ── Duel invites waiting on me ── */}
+      {(summary?.duels?.pending?.length || 0) > 0 && (
+        <section className="arena-sec">
+          <h2><Swords size={14} /> You're challenged</h2>
+          {summary.duels.pending.map((d) => (
+            <div key={d.id} className="arena-duelcard">
+              <span className="arena-duelcard-vs">
+                {d.hostName}
+                <small>{d.numQuestions} questions — expires in minutes, not hours</small>
+              </span>
+              <span className="arena-duelcard-actions">
+                <button
+                  type="button"
+                  className="arena-duelcard-accept"
+                  onClick={() => navigate(`/live/${d.liveCode}`, { state: { returnTo: window.location.pathname } })}
+                >
+                  Fight
+                </button>
+                <button
+                  type="button"
+                  className="arena-duelcard-decline"
+                  onClick={async () => { try { await declineDuel(d.id); load(); } catch {} }}
+                >
+                  Pass
+                </button>
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* ── Duels I'm in ── */}
+      {(summary?.duels?.active?.length || 0) > 0 && (
+        <section className="arena-sec">
+          <h2><Swords size={14} /> Your duels</h2>
+          {summary.duels.active.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              className="arena-row"
+              onClick={() => navigate(`/live/${d.liveCode}`, { state: { returnTo: window.location.pathname } })}
+            >
+              <span className="arena-row-ic red"><Swords size={16} /></span>
+              <span className="arena-row-t">
+                <strong>vs {d.rivalName || "…"}</strong>
+                <small>{d.status === "live" ? "opponent is in — finish it" : "waiting for them to join"}</small>
+              </span>
+              <ChevronRight size={16} className="arena-row-go" />
+            </button>
+          ))}
         </section>
       )}
 
@@ -178,6 +234,9 @@ export default function ArenaHub({ token, subjects, onBack }) {
           onClose={() => { setSheet(null); load(); }}
           onRoomsChanged={() => load()}
         />
+      )}
+      {sheet === "duel" && (
+        <ArenaDuelSheet onClose={() => { setSheet(null); load(); }} />
       )}
     </div>
   );

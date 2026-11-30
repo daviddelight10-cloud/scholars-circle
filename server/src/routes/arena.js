@@ -1,11 +1,14 @@
 // Arena — one aggregation point for everything competitive: live quiz lobbies,
-// open group challenges, your live daily challenge, and (in a later phase)
-// 1v1 duels. Powers both the home-screen Arena card and the Arena tab.
+// open group challenges, your live daily challenge, and live 1v1 duels.
+// Powers both the home-screen Arena card and the Arena tab.
 import { Router } from "express";
 import { prisma } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
-import { listRooms, MAX_PARTICIPANTS } from "../lib/liveQuizRooms.js";
+import { listRooms, MAX_PARTICIPANTS, createRoom, registerParticipant, getRoomByCode, endRoom } from "../lib/liveQuizRooms.js";
 import { isDailyPayload } from "../lib/challengeRank.js";
+import { normalizeMcqData, shuffle, identityFor } from "./liveQuiz.js";
+import { generateTicket } from "./voiceSession.js";
+import { isPremium } from "../lib/premium.js";
 
 const router = Router();
 
@@ -107,6 +110,31 @@ router.get("/summary", requireAuth, async (req, res) => {
       })(),
     } : null;
 
+    // Duel invites waiting on me + duels I'm in right now.
+    const duelRows = await prisma.arenaDuel.findMany({
+      where: {
+        OR: [{ hostId: uid }, { opponentId: uid }],
+        status: { in: ["pending", "live"] },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    });
+    const duelUserIds = [...new Set(duelRows.flatMap((d) => [d.hostId, d.opponentId]))];
+    const duelUsers = await prisma.user.findMany({
+      where: { id: { in: duelUserIds } },
+      select: { id: true, fullName: true, username: true },
+    });
+    const duelName = Object.fromEntries(duelUsers.map((u) => [u.id, u.fullName || u.username || "Scholar"]));
+    const withRival = (d) => ({
+      ...duelJson(d, duelName),
+      imHost: d.hostId === uid,
+      rivalName: d.hostId === uid ? duelName[d.opponentId] : duelName[d.hostId],
+    });
+    const duels = {
+      pending: duelRows.filter((d) => d.opponentId === uid && d.status === "pending").map(withRival),
+      active: duelRows.filter((d) => !(d.opponentId === uid && d.status === "pending")).map(withRival),
+    };
+
     const live = liveNow(uid);
 
     res.json({
@@ -115,11 +143,161 @@ router.get("/summary", requireAuth, async (req, res) => {
       openChallenges: openChallenges.slice(0, 8),
       challengeCount: openChallenges.length,
       myDaily,
-      duels: { pending: [], active: [] }, // filled in by the duel phase
+      duels,
     });
   } catch (err) {
     console.error("arena summary error:", err);
     res.status(500).json({ error: "Couldn't load the arena" });
+  }
+});
+
+// ── Live 1v1 duels ─────────────────────────────────────────────────────
+// A duel is a two-seat live-quiz room plus a durable ArenaDuel row. Invites
+// expire after 10 minutes; scores and the winner are written by finalizeDuel
+// when the room completes.
+
+const DUEL_QUESTIONS = 10;
+const DUEL_TIME_PER_Q = 20; // seconds — faster pace than a casual room
+
+function duelJson(d, names = {}) {
+  return {
+    id: d.id, status: d.status, liveCode: d.liveCode,
+    hostId: d.hostId, opponentId: d.opponentId,
+    hostName: names[d.hostId] || null, opponentName: names[d.opponentId] || null,
+    hostScore: d.hostScore, oppScore: d.oppScore, winnerId: d.winnerId,
+    numQuestions: d.numQuestions, createdAt: d.createdAt, completedAt: d.completedAt,
+  };
+}
+
+async function duelNames(duels) {
+  const ids = [...new Set(duels.flatMap((d) => [d.hostId, d.opponentId]))];
+  const users = await prisma.user.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, fullName: true, username: true },
+  });
+  const out = {};
+  for (const u of users) out[u.id] = u.fullName || u.username || "Scholar";
+  return out;
+}
+
+// POST /api/arena/duel — challenge someone to a live 1v1 on an MCQ set.
+router.post("/duel", requireAuth, async (req, res) => {
+  try {
+    const uid = userId(req);
+    const { opponentId, mcqResourceId } = req.body || {};
+    if (!opponentId || !mcqResourceId) return res.status(400).json({ error: "opponentId and mcqResourceId are required" });
+    if (opponentId === uid) return res.status(400).json({ error: "You can't duel yourself" });
+
+    // One open invite per pair at a time — spamming rematches doesn't stack.
+    const open = await prisma.arenaDuel.findFirst({
+      where: {
+        status: { in: ["pending", "live"] },
+        OR: [
+          { hostId: uid, opponentId },
+          { hostId: opponentId, opponentId: uid },
+        ],
+      },
+    });
+    if (open) return res.json({ duel: open, existing: true, code: open.liveCode });
+
+    const [opponent, mcq, hostPremium] = await Promise.all([
+      prisma.user.findUnique({ where: { id: opponentId }, select: { id: true, fullName: true, username: true } }),
+      prisma.resource.findUnique({
+        where: { id: mcqResourceId },
+        select: { id: true, title: true, contentType: true, mcqData: true, sourceResourceId: true, status: true, uploadedBy: true, sourceResource: { select: { status: true } } },
+      }),
+      isPremium(uid),
+    ]);
+    if (!opponent) return res.status(404).json({ error: "That user doesn't exist" });
+    if (!mcq || mcq.contentType !== "mcq" || !mcq.mcqData) {
+      return res.status(400).json({ error: "Pick a practice-question set" });
+    }
+    const allowed = mcq.uploadedBy === uid || mcq.status === "approved" || mcq.sourceResource?.status === "approved";
+    if (mcq.status === "rejected" || !allowed) {
+      return res.status(403).json({ error: "You can't duel with this material" });
+    }
+    const questions = normalizeMcqData(mcq.mcqData);
+    if (questions.length < 5) {
+      return res.status(400).json({ error: "That set has too few questions for a duel" });
+    }
+
+    const host = await identityFor(uid, req.user.username);
+    const room = createRoom({
+      hostId: uid,
+      hostName: host.name,
+      resourceId: mcq.sourceResourceId || null,
+      mcqResourceId: mcq.id,
+      title: mcq.title,
+      questions: shuffle(questions),
+      settings: { numQuestions: Math.min(DUEL_QUESTIONS, questions.length), timePerQuestion: DUEL_TIME_PER_Q },
+      duel: { id: null, hostId: uid, opponentId, hostName: host.name, opponentName: opponent.fullName || opponent.username || null },
+      maxPlayers: 2,
+      hostPremium,
+    });
+    registerParticipant(room, uid, host.name, host.avatar, { premium: hostPremium });
+
+    const duel = await prisma.arenaDuel.create({
+      data: {
+        hostId: uid, opponentId,
+        mcqResourceId: mcq.id, liveCode: room.code,
+        numQuestions: room.settings.numQuestions,
+      },
+    });
+    room.duel.id = duel.id;
+
+    // The invite push — tapping it drops the opponent straight into the lobby.
+    (async () => {
+      try {
+        const { sendPushToUser } = await import("../lib/pushSender.js");
+        await sendPushToUser(opponentId, {
+          title: `${host.name} challenges you`,
+          body: `${mcq.title} — ${room.settings.numQuestions} questions, head to head. You have 10 minutes.`,
+          tag: `duel-invite-${duel.id}`,
+          data: { tab: "arena", liveCode: room.code, duelId: duel.id },
+        }, { category: "social" });
+      } catch (e) {
+        console.warn("[duel] invite push failed:", e?.message);
+      }
+    })();
+
+    const ticket = generateTicket(room.id, uid);
+    res.json({ duel, existing: false, code: room.code, roomId: room.id, ticket });
+  } catch (err) {
+    console.error("arena duel create error:", err);
+    res.status(500).json({ error: "Couldn't start the duel" });
+  }
+});
+
+// POST /api/arena/duel/:id/decline — the invited player passes.
+router.post("/duel/:id/decline", requireAuth, async (req, res) => {
+  try {
+    const duel = await prisma.arenaDuel.findUnique({ where: { id: req.params.id } });
+    if (!duel) return res.status(404).json({ error: "Duel not found" });
+    if (duel.opponentId !== userId(req)) return res.status(403).json({ error: "Not your invite" });
+    if (!["pending", "live"].includes(duel.status)) return res.status(400).json({ error: "Duel already " + duel.status });
+    await prisma.arenaDuel.update({ where: { id: duel.id }, data: { status: "declined" } });
+    // Close the lobby so it doesn't linger in the live list.
+    const room = getRoomByCode(duel.liveCode);
+    if (room && room.phase === "lobby") endRoom(room, "duel_declined");
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: "Couldn't decline the duel" });
+  }
+});
+
+// GET /api/arena/duel/mine — recent duels, either side.
+router.get("/duel/mine", requireAuth, async (req, res) => {
+  try {
+    const uid = userId(req);
+    const duels = await prisma.arenaDuel.findMany({
+      where: { OR: [{ hostId: uid }, { opponentId: uid }] },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    const names = await duelNames(duels);
+    res.json({ duels: duels.map((d) => duelJson(d, names)) });
+  } catch (err) {
+    res.status(500).json({ error: "Couldn't load duels" });
   }
 });
 

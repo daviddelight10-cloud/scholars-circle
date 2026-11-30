@@ -728,3 +728,6 @@ html[data-theme="light"] .lq-scorestrip-me { color: #8A5A00; }
 @media (min-width: 1024px) {
   .lq-sticky-cta, .lq-nextbar { max-width: none; margin: auto -56px -28px -40px; padding-left: 40px; padding-right: 56px; bottom: -28px; }
 }
+
+/* duel result — same bar as clan battles, edged in the duel accent */
+.lq-duel-result { border-color: rgba(255,107,138,.4); }

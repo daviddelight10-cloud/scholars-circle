@@ -183,6 +183,8 @@ model User {
   userBadges       UserBadge[]
   duelsStarted     ChallengeDuel[] @relation("DuelChallenger")
   duelsReceived    ChallengeDuel[] @relation("DuelChallenged")
+  arenaDuelsHosted   ArenaDuel[] @relation("ArenaDuelHost")
+  arenaDuelsReceived ArenaDuel[] @relation("ArenaDuelOpponent")
   duelAnswers      DuelAnswer[]
   challengeEntries WeeklyChallengeEntry[]
   wallPosts        WallPost[]
@@ -2661,4 +2663,30 @@ model TagClassification {
   confidence     Float    @default(0)
   isPastQuestion Boolean  @default(false)
   createdAt      DateTime @default(now())
+}
+
+// Live 1v1 duel in the Arena — backed by a two-seat live-quiz room (liveCode).
+// The room itself is in-memory; this row is the durable record of the invite,
+// the scores and the winner.
+model ArenaDuel {
+  id            String   @id @default(cuid())
+  hostId        String
+  opponentId    String
+  mcqResourceId String
+  liveCode      String
+  status        String   @default("pending")  // pending | live | completed | declined | expired
+  numQuestions  Int      @default(5)
+  hostScore     Int      @default(0)
+  oppScore      Int      @default(0)
+  winnerId      String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  completedAt   DateTime?
+
+  host     User @relation("ArenaDuelHost", fields: [hostId], references: [id], onDelete: Cascade)
+  opponent User @relation("ArenaDuelOpponent", fields: [opponentId], references: [id], onDelete: Cascade)
+
+  @@index([hostId, status])
+  @@index([opponentId, status])
+  @@index([liveCode])
 }

@@ -138,3 +138,115 @@
   .arena-mode { flex-direction: column; align-items: flex-start; gap: 10px; }
   .arena-mode-badge { top: 12px; right: 12px; }
 }
+
+/* ── Duel sheet ── */
+.arena-duel-sheet { padding-bottom: 26px; }
+.adu-head { display: flex; align-items: center; gap: 11px; margin-top: 4px; }
+.adu-orb {
+  width: 42px; height: 42px; border-radius: 14px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  color: #ff6b8a; background: rgba(255,107,138,.12); border: 1px solid rgba(255,107,138,.3);
+}
+.adu-title { font-size: 16px; font-weight: 800; }
+.adu-sub { font-size: 11px; color: var(--hm-muted, rgba(238,240,255,.55)); margin-top: 1px; }
+.adu-x {
+  margin-left: auto; width: 34px; height: 34px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,.06); border: none; color: inherit; cursor: pointer;
+}
+.adu-label {
+  margin: 16px 2px 8px; font-size: 11px; font-weight: 800;
+  letter-spacing: .05em; text-transform: uppercase;
+  color: var(--hm-muted, rgba(238,240,255,.55));
+}
+.adu-search {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 12px; border-radius: 12px;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09);
+  color: var(--hm-muted, rgba(238,240,255,.5));
+}
+.adu-search input {
+  flex: 1; background: none; border: none; outline: none;
+  color: inherit; font-family: inherit; font-size: 13px;
+}
+.adu-peers { margin-top: 8px; max-height: 220px; overflow-y: auto; }
+.adu-peer {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 10px 11px; margin-bottom: 5px; border-radius: 12px; cursor: pointer;
+  text-align: left; font-family: inherit; color: inherit;
+  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07);
+  transition: .15s;
+}
+.adu-peer:active { transform: scale(.985); }
+.adu-peer-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.adu-peer-t b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adu-peer-t small { font-size: 10px; color: var(--hm-muted, rgba(238,240,255,.5)); }
+.adu-picked {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; border-radius: 12px;
+  background: rgba(255,107,138,.08); border: 1px solid rgba(255,107,138,.3);
+  font-size: 13px;
+}
+.adu-picked-name {
+  flex: 1; min-width: 0; font-weight: 700;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.adu-streak {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 10.5px; font-weight: 800; color: #ffb547;
+}
+.adu-change {
+  font-size: 10.5px; font-weight: 700; color: var(--hm-muted, rgba(238,240,255,.55));
+  background: none; border: none; cursor: pointer; text-decoration: underline;
+  font-family: inherit;
+}
+.adu-pickmat {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 12px; border-radius: 12px; cursor: pointer;
+  font-family: inherit; font-size: 13px; font-weight: 700; color: #ffb547;
+  background: rgba(255,181,71,.07); border: 1px dashed rgba(255,181,71,.4);
+}
+.adu-err {
+  margin-top: 10px; padding: 10px 12px; border-radius: 11px;
+  font-size: 12px; color: #ff9d9d; background: rgba(255,107,107,.09);
+  border: 1px solid rgba(255,107,107,.22);
+}
+.adu-send {
+  width: 100%; margin-top: 14px; padding: 13px;
+  border-radius: 14px; border: none; cursor: pointer;
+  font-family: inherit; font-size: 14px; font-weight: 800;
+  color: #1a0b10; background: linear-gradient(120deg, #ff6b8a, #ff8f6b);
+  transition: .15s;
+}
+.adu-send:disabled { opacity: .45; cursor: not-allowed; }
+.adu-send:not(:disabled):active { transform: scale(.98); }
+.adu-note { font-size: 10.5px; color: var(--hm-muted, rgba(238,240,255,.45)); margin-top: 8px; }
+
+/* ── Duel invite / active cards in the hub ── */
+.arena-duelcard {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 13px; margin-bottom: 8px; border-radius: 15px;
+  border: 1px solid rgba(255,107,138,.35);
+  background: linear-gradient(120deg, rgba(255,107,138,.1), rgba(255,107,138,.03));
+  font-family: inherit; color: inherit; text-align: left;
+}
+.arena-duelcard-vs {
+  font-size: 13px; font-weight: 800; flex: 1; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.arena-duelcard small {
+  display: block; font-size: 10.5px; font-weight: 400;
+  color: var(--hm-muted, rgba(238,240,255,.55)); margin-top: 2px;
+}
+.arena-duelcard-actions { display: flex; gap: 7px; flex-shrink: 0; }
+.arena-duelcard-accept {
+  padding: 8px 14px; border-radius: 20px; border: none; cursor: pointer;
+  font-family: inherit; font-size: 11.5px; font-weight: 800;
+  color: #1a0b10; background: #ff6b8a;
+}
+.arena-duelcard-decline {
+  padding: 8px 12px; border-radius: 20px; cursor: pointer;
+  font-family: inherit; font-size: 11.5px; font-weight: 700;
+  color: var(--hm-muted, rgba(238,240,255,.6));
+  background: none; border: 1px solid rgba(255,255,255,.15);
+}

@@ -134,6 +134,42 @@ export default function CompleteView({ room, myId, onBackToLobby, onExit }) {
         </div>
       )}
 
+      {c.duel && (
+        <div className="lq-card lq-duel-result">
+          <p className="lq-card-label">⚔️ DUEL</p>
+          {(() => {
+            const host = (c.leaderboard || []).find((u) => u.userId === c.duel.hostId);
+            const opp = (c.leaderboard || []).find((u) => u.userId === c.duel.opponentId);
+            const hostPts = host?.points || 0;
+            const oppPts = opp?.points || 0;
+            const winnerId = hostPts === oppPts ? null : hostPts > oppPts ? c.duel.hostId : c.duel.opponentId;
+            const iWon = winnerId === myId;
+            return (
+              <>
+                <div className="lq-battlebar big">
+                  <span className={`lq-battlebar-team${winnerId === c.duel.hostId ? " ahead" : ""}`}>
+                    <b>{c.duel.hostId === myId ? "You" : c.duel.hostName || "Host"}</b>
+                    <em>{hostPts}<i className="lq-battlebar-avg">pts</i></em>
+                  </span>
+                  <span className="lq-battlebar-mid">{winnerId ? "VS" : "DRAW"}</span>
+                  <span className={`lq-battlebar-team right${winnerId === c.duel.opponentId ? " ahead" : ""}`}>
+                    <em>{oppPts}<i className="lq-battlebar-avg">pts</i></em>
+                    <b>{c.duel.opponentId === myId ? "You" : c.duel.opponentName || "Rival"}</b>
+                  </span>
+                </div>
+                <p className="lq-battle-verdict">
+                  {winnerId
+                    ? iWon
+                      ? "You take the duel — winner's stake +20 XP on top"
+                      : `${winnerId === c.duel.hostId ? (c.duel.hostName || "Host") : (c.duel.opponentName || "Rival")} takes it — rematch?`
+                    : "Dead even — run it back?"}
+                </p>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
       {c.battle && (
         <div className="lq-card lq-battle-result">
           <p className="lq-card-label">{c.battle.mode === "ranked" ? "🏅 RANKED CLAN BATTLE" : "⚔️ CLAN BATTLE"}</p>

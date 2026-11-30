@@ -30,6 +30,7 @@ import aiProxyRoutes from "./routes/aiProxy.js";
 import resourcesRoutes from "./routes/resources.js";
 import examChallengeRoutes from "./routes/examChallenges.js";
 import arenaRoutes from "./routes/arena.js";
+import { sweepExpiredDuels } from "./lib/arenaDuels.js";
 import foldersRoutes from "./routes/folders.js";
 import reportsRoutes from "./routes/reports.js";
 import departmentsRoutes from "./routes/departments.js";
@@ -75,6 +76,9 @@ startLeagueJob();
 startBattleJobs();
 // Exam-challenge sweep: 24h deadline reminders + closed-winner notices.
 startExamChallengeJob();
+// Duel invites lapse after 10 minutes if the opponent never takes the seat.
+sweepExpiredDuels();
+setInterval(sweepExpiredDuels, 60 * 1000);
 // Page Tutor: resume audio generation for lessons orphaned by a deploy.
 startPageTutorSweeper();
 // Class-test sweep: ~30min open reminders + ~15min closing nudges.

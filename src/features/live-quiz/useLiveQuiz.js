@@ -186,6 +186,10 @@ export function useLiveQuiz(roomId, initialTicket, { onReaction, onChat, myId } 
         toast.warning(PREMIUM_HEADLINES[msg.feature] || "That's a Premium host feature");
         openPremium(msg.feature);
         break;
+      case "notice":
+        // Lightweight server nudge (e.g. duel host trying to start solo).
+        if (msg.text) toast.info(msg.text);
+        break;
       case "phase":
         if (msg.phase === "transition") {
           patch({
