@@ -5,6 +5,7 @@ import LoadingState from "./LoadingState";
 import ErrorState from "./ErrorState";
 import SpaceCard from "./SpaceCard.jsx";
 import SpaceMenu from "./SpaceMenu.jsx";
+import SmartViewsSheet from "./SmartViewsSheet.jsx";
 import McIcon from "./McIcon.jsx";
 import { getSubjectIcon, getSubjectColor } from "./subjectColors";
 
@@ -82,6 +83,7 @@ export default function LibraryView({
   onExamRegenerate,
 }) {
   const [selectedSubject, setSelectedSubject] = useState(null);
+  const [smartView, setSmartView] = useState(null); // null | "pastq" | "week" | "review"
   const [sortOpen, setSortOpen] = useState(false);
   const [spaceSort, setSpaceSort] = useState("attention");
   // Local pins for own spaces (the backend bookmark is reserved for others' folders)
@@ -185,6 +187,40 @@ export default function LibraryView({
   const restOwn = sortFolders(activeOwn).filter((f) => !ownPins.has(f.id));
   const allSpaces = [...pinnedOwn, ...sortFolders(activeSaved), ...restOwn];
 
+  // ── Smart views — cross-sections across every space ─────────────────────
+  // folderId → space name, so flattened rows keep their context.
+  const folderNames = useMemo(() => {
+    const map = {};
+    for (const f of [...filteredOwnFolders, ...filteredBookmarkedFolders]) map[f.id] = f.name;
+    return map;
+  }, [filteredOwnFolders, filteredBookmarkedFolders]);
+
+  // Past questions: union of explicit tags and the naming heuristic — the
+  // view is useful before tagging adoption because students name files
+  // things like "BIO211 PQ 2019-2023" already.
+  const pastqResources = useMemo(() => {
+    const rx = /past.?q|\bpq\b|\bpyq\b|\b20[12]\d\b.*(exam|test|cat)/i;
+    return (resources || []).filter((r) => {
+      const tags = r.tags || [];
+      return tags.includes("past-question") || tags.includes("exam") || rx.test(r.title || "") || rx.test(r.fileName || "");
+    }).slice(0, 60);
+  }, [resources]);
+
+  const weekResources = useMemo(() => {
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return (resources || [])
+      .filter((r) => new Date(r.createdAt || 0).getTime() >= cutoff)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, 60);
+  }, [resources]);
+
+  const reviewSpaces = useMemo(() => {
+    return [...filteredOwnFolders, ...filteredBookmarkedFolders]
+      .filter((f) => !archivedSet.has(f.id) && (dueByFolder[f.id] || 0) > 0)
+      .map((f) => ({ id: f.id, name: f.name, courseCode: f.courseCode, due: dueByFolder[f.id] }))
+      .sort((a, b) => b.due - a.due);
+  }, [filteredOwnFolders, filteredBookmarkedFolders, dueByFolder, archivedSet]);
+
   if (resourcesLoading) {
     return <LoadingState grid count={4} />;
   }
@@ -219,6 +255,28 @@ export default function LibraryView({
           </button>
         )}
       </div>
+
+      {/* Smart views — cross-space shortcuts. Each chip renders only when it
+          has content: zero clutter for new users. */}
+      {(pastqResources.length > 0 || reviewSpaces.length > 0 || weekResources.length > 0) && !search && (
+        <div className="mc-tagrow smv-chips">
+          {pastqResources.length > 0 && (
+            <button type="button" className="sp-tagfilter hot" onClick={() => setSmartView("pastq")}>
+              📋 Past questions · {pastqResources.length}
+            </button>
+          )}
+          {reviewSpaces.length > 0 && (
+            <button type="button" className="sp-tagfilter" onClick={() => setSmartView("review")}>
+              ⏰ Needs review · {reviewSpaces.reduce((a, s) => a + s.due, 0)}
+            </button>
+          )}
+          {weekResources.length > 0 && (
+            <button type="button" className="sp-tagfilter" onClick={() => setSmartView("week")}>
+              🕐 This week · {weekResources.length}
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="mc-content">
         {isEmpty ? (
@@ -353,6 +411,16 @@ export default function LibraryView({
         </>
         )}
       </div>
+
+      <SmartViewsSheet
+        view={smartView}
+        files={smartView === "week" ? weekResources : pastqResources}
+        spaces={reviewSpaces}
+        folderNames={folderNames}
+        onOpenFile={(f) => { setSmartView(null); onOpen?.(f.shareToken); }}
+        onOpenSpace={(id) => { setSmartView(null); onOpenFolder?.(id); }}
+        onClose={() => setSmartView(null)}
+      />
 
       <SpaceMenu
         folder={menuFolder}

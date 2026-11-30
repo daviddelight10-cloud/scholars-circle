@@ -3747,3 +3747,16 @@ html[data-theme="light"] .gm-lock { background: #FBE9C4; border-color: rgba(160,
 .secp-input { flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--app-accent); background: var(--app-bg); color: var(--app-text); font-size: 13px; outline: none; }
 .secp-create { padding: 10px 16px; border: none; border-radius: 10px; background: linear-gradient(135deg, #b8860b, #F5A623); color: #1A1300; font-size: 12px; font-weight: 800; cursor: pointer; }
 .secp-create:disabled { opacity: 0.5; }
+
+/* Smart views sheet */
+.smv-chips { padding: 2px 16px 6px; }
+.smv-sheet { max-height: 80vh; display: flex; flex-direction: column; }
+.smv-list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-bottom: 4px; }
+.smv-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 1px solid var(--app-tint-med); border-radius: 12px; background: var(--app-card); cursor: pointer; text-align: left; transition: transform 0.1s; }
+.smv-row:active { transform: scale(0.98); }
+.smv-ic { font-size: 17px; flex-shrink: 0; }
+.smv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.smv-title { font-size: 13px; font-weight: 700; color: var(--app-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.smv-sub { font-size: 10px; color: var(--app-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.smv-due { flex-shrink: 0; font-size: 10px; font-weight: 800; color: var(--app-accent); background: var(--app-accent-soft, rgba(245,166,35,0.12)); border-radius: 999px; padding: 2px 9px; }
+.smv-empty { text-align: center; color: var(--app-dim); font-size: 12px; padding: 24px 0; }
