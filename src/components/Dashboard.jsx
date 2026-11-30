@@ -16,6 +16,7 @@ import StreakSheet from "./home/StreakSheet.jsx";
 import { ShopSheet, BoardSheet, StatsSheet, GoalSheet, StudyPlanSheet } from "./home/HomeSheets.jsx";
 import { useReviewPlan, subjectFolders } from "../hooks/useReviewPlan.js";
 import HIcon from "./home/HIcon.jsx";
+import ThemePill from "./home/ThemePill.jsx";
 import AvatarMark from "./AvatarMark.jsx";
 import { useStreakMoment } from "../hooks/useStreakMoment.js";
 import { useUI } from "../contexts/UIContext.jsx";
@@ -543,6 +544,7 @@ export default function Dashboard({
 
   return (
     <div className="hm-root" style={{ minHeight: "100dvh" }}>
+      <ThemePill />
       <div className="hm-inner" style={{ paddingBottom: 28 }}>
         {/* ── Compact top bar ── */}
         <div className="hm-topbar">
