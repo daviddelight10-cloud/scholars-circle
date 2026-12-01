@@ -21,6 +21,8 @@ import {
   buildSession, readingBudgetMs, isVignette, tallyTopics,
 } from './fsrsBridge.js';
 import QuestionMeta from './QuestionMeta.jsx';
+import MathText from '../../components/MathText.jsx';
+import { hasEquationSyntax } from '../../lib/equationSyntax.js';
 import { sound, setSoundEnabled } from './survivalAudio.js';
 import { haptics } from '../../lib/haptics';
 import useConfetti from './useConfetti.js';
@@ -133,11 +135,13 @@ function typedMatch(input, answer) {
   return levDist(ni, ta) <= Math.max(1, Math.floor(ta.length / 8));
 }
 
-// Only short, single-term answers make good typing questions — long sentences
-// and compound options ("All of the above", "Both A and B") fall back to choices.
+// Only short, single-term answers make good typing questions — long sentences,
+// equations, and compound options ("All of the above", "Both A and B") fall
+// back to choices.
 function isTypeable(text) {
   const t = (text || '').trim();
   if (!t || t.length > 30 || t.split(/\s+/).length > 5) return false;
+  if (hasEquationSyntax(t)) return false;
   return !/\bof the above\b|^(both|neither|all|none)\b|^[a-d]\s*(and|or)\s*[a-d]\b/i.test(t);
 }
 
@@ -1895,7 +1899,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
                 </button>
               )}
 
-              <div className={`qtext${isVignette(shownQ) ? ' vignette' : ''}${shownQ.q.length > 450 ? ' xl' : shownQ.q.length > 220 ? ' lg' : ''}`}>{shownQ.q}</div>
+              <div className={`qtext${isVignette(shownQ) ? ' vignette' : ''}${shownQ.q.length > 450 ? ' xl' : shownQ.q.length > 220 ? ' lg' : ''}`}><MathText>{shownQ.q}</MathText></div>
 
               {/* Speed timer — only once the answer surface is visible: never
                   behind the recall-first veil, and never on typing/flip cards
@@ -1990,7 +1994,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
                       disabled={shownLocked || (!pastEntry && eliminated.has(i))}
                       onClick={() => (screen === 'review' ? handleReviewPick(i) : handlePick(i))}>
                       <span className="ltr" aria-hidden="true">{String.fromCharCode(65 + i)}</span>
-                      <span className="opt-text">{opt}</span>
+                      <span className="opt-text"><MathText>{opt}</MathText></span>
                       <span className="mark">
                         {shownLocked && isAns && (
                           <svg viewBox="0 0 24 24" className="ok"><path d="M5 13l4 4L19 7" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg>

@@ -3,7 +3,7 @@ import { API_BASE } from "../../lib/constants";
 import PracticeMcqCard from "../streak-survival/PracticeMcqCard.jsx";
 import { normalizeQuestion } from "../streak-survival/fsrsBridge.js";
 import { useOverlayBackClose } from "../../hooks/useOverlayBackClose.js";
-import { survivalCooldownRemaining, freeHeartsLeft, freeTierPhase, triggerSurvivalCooldown } from "../../lib/freeTier.js";
+import { survivalCooldownRemaining, freeHeartsLeft, freeTierPhase, triggerSurvivalCooldown, recordSurvivalHeartLoss } from "../../lib/freeTier.js";
 
 
 function getAuthHeaders() {
@@ -48,7 +48,35 @@ export default function DailyReview({ onBack, onComplete, initialFolder = null, 
   // Survival so it can't be used to bypass the recharge. An empty pool here
   // starts the clock too.
   const [coolingMs, setCoolingMs] = useState(() => survivalCooldownRemaining());
+  // heartsTick forces re-render after a mid-session heart loss so the live
+  // freeHeartsLeft() read below reflects the drain immediately.
+  const [heartsTick, setHeartsTick] = useState(0);
   const heartsExhausted = freeTierPhase() === "free" && freeHeartsLeft() <= 0;
+  const inFreeHearts = freeTierPhase() === "free";
+
+  // XP — the server already awards xpAwarded per rating; surface it.
+  const [sessionXp, setSessionXp] = useState(0);
+  const [xpFlash, setXpFlash] = useState(null); // { id, amount }
+  const gainXp = useCallback((amount) => {
+    if (!amount || amount <= 0) return;
+    setSessionXp((v) => v + amount);
+    setXpFlash({ id: Date.now() + Math.random(), amount });
+    window.dispatchEvent(new CustomEvent("sc-xp-gained", { detail: { xp: amount } }));
+  }, []);
+  useEffect(() => {
+    if (!xpFlash) return;
+    const t = setTimeout(() => setXpFlash(null), 1100);
+    return () => clearTimeout(t);
+  }, [xpFlash]);
+
+  // Wrong answers cost free-tier users a heart — the missed-review re-ask
+  // phase is exempt (remediation, not a fresh test). Pool empty mid-session
+  // ends things via the hearts wall below.
+  const drainHeart = useCallback(() => {
+    if (!inFreeHearts) return;
+    recordSurvivalHeartLoss();
+    setHeartsTick((t) => t + 1);
+  }, [inFreeHearts]);
   useEffect(() => {
     if (!heartsExhausted || coolingMs > 0) return;
     const ms = triggerSurvivalCooldown();
@@ -175,9 +203,13 @@ export default function DailyReview({ onBack, onComplete, initialFolder = null, 
 
   // PracticeMcqCard callbacks — fires optimistically on answer, again with serverAck on response
   const handleMcqRated = (res) => {
-    if (res.serverAck) return;
+    if (res.serverAck) {
+      gainXp(res.xpAwarded || 0);
+      return;
+    }
     lastMcqAnswerRef.current = res;
     window.dispatchEvent(new CustomEvent("sc-fsrs-rated"));
+    if (!res.correct && !reviewPhase) drainHeart();
     if (!reviewPhase) {
       setSessionStats(prev => ({
         ...prev,
@@ -204,9 +236,10 @@ export default function DailyReview({ onBack, onComplete, initialFolder = null, 
   const handleRate = async (grade) => {
     if (!currentItem || rating !== null) return;
     setRating(grade);
+    if (grade === 1) drainHeart();
 
     try {
-      await fetch(`${API_BASE}/api/resources/fsrs/rate`, {
+      const res = await fetch(`${API_BASE}/api/resources/fsrs/rate`, {
         method: "POST",
         headers: getAuthHeaders(),
         body: JSON.stringify({
@@ -218,6 +251,10 @@ export default function DailyReview({ onBack, onComplete, initialFolder = null, 
           subject: currentItem.subject,
         }),
       });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.xpAwarded > 0) gainXp(data.xpAwarded);
+      }
     } catch {}
     window.dispatchEvent(new CustomEvent("sc-fsrs-rated"));
 
@@ -418,18 +455,22 @@ export default function DailyReview({ onBack, onComplete, initialFolder = null, 
         </div>
 
         {/* Stat cards */}
-        <div className="mb-5 grid grid-cols-3 gap-3">
-          <div className="flex flex-col items-center rounded-2xl border border-hub-border bg-hub-surface p-4">
+        <div className="mb-5 grid grid-cols-4 gap-2">
+          <div className="flex flex-col items-center rounded-2xl border border-hub-border bg-hub-surface p-3">
             <div className="text-2xl font-extrabold text-hub-text">{sessionStats.reviewed}</div>
             <div className="mt-0.5 text-[10px] uppercase tracking-wider text-hub-text-dim">Reviewed</div>
           </div>
-          <div className="flex flex-col items-center rounded-2xl border border-hub-border bg-hub-surface p-4">
+          <div className="flex flex-col items-center rounded-2xl border border-hub-border bg-hub-surface p-3">
             <div className="text-2xl font-extrabold" style={{ color: gradeColor }}>{accuracy}%</div>
             <div className="mt-0.5 text-[10px] uppercase tracking-wider text-hub-text-dim">Accuracy</div>
           </div>
-          <div className="flex flex-col items-center rounded-2xl border border-hub-border bg-hub-surface p-4">
+          <div className="flex flex-col items-center rounded-2xl border border-hub-border bg-hub-surface p-3">
             <div className="text-2xl font-extrabold text-gold">{dailyGoal}</div>
             <div className="mt-0.5 text-[10px] uppercase tracking-wider text-hub-text-dim">Goal</div>
+          </div>
+          <div className="flex flex-col items-center rounded-2xl border border-gold-border bg-gold-dim p-3">
+            <div className="text-2xl font-extrabold text-gold">+{sessionXp}</div>
+            <div className="mt-0.5 text-[10px] uppercase tracking-wider text-hub-text-dim">XP</div>
           </div>
         </div>
 
@@ -519,6 +560,19 @@ export default function DailyReview({ onBack, onComplete, initialFolder = null, 
             <span className="text-[14px]">←</span> Folders
           </button>
           <div className="flex items-center gap-2">
+            {inFreeHearts && (
+              <span
+                key={heartsTick}
+                className="flex items-center gap-0.5 rounded-full border border-coral-300 bg-coral-50 px-2 py-0.5 text-[11px] font-bold text-coral-400"
+                style={{ animation: "stagger-in 0.3s ease both" }}
+                title="Free hearts — wrong answers cost one"
+              >
+                {Array.from({ length: Math.min(5, Math.max(0, freeHeartsLeft())) }).map((_, i) => "❤️").join("") || "💔"}
+              </span>
+            )}
+            {sessionXp > 0 && (
+              <span className="rounded-full bg-gold-dim px-2 py-0.5 text-[11px] font-bold text-gold">+{sessionXp} XP</span>
+            )}
             <span className="text-[12px] font-bold text-hub-text">{sessionStats.reviewed}</span>
             <span className="text-[10px] text-hub-text-dim">/ {sessionStats.total}</span>
           </div>
@@ -530,6 +584,19 @@ export default function DailyReview({ onBack, onComplete, initialFolder = null, 
           <div className="h-full rounded-full bg-gradient-to-r from-gold to-[#22c55e] transition-all duration-300" style={{ width: `${progressPct}%` }} />
         </div>
       </div>
+
+      {/* Floating +XP feedback */}
+      {xpFlash && (
+        <div className="pointer-events-none fixed left-1/2 top-16 z-50 -translate-x-1/2">
+          <div
+            key={xpFlash.id}
+            className="rounded-full bg-gold px-3 py-1 text-[12px] font-extrabold text-[var(--app-bg)] shadow-lg"
+            style={{ animation: "stagger-in 0.3s ease both, fadeOut 0.4s ease 0.7s both" }}
+          >
+            +{xpFlash.amount} XP
+          </div>
+        </div>
+      )}
 
       {/* Card scroll area */}
       <div ref={scrollRef} className="flex flex-1 flex-col items-center overflow-auto px-5 pb-6 pt-4">

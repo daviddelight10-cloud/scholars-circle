@@ -120,22 +120,36 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
 
   const idle = done < goal && shownDue > 0;
 
+  // Comeback detection — the user built a streak once but it's gone, meaning
+  // they've been away long enough to lose it. This is the highest-churn moment
+  // in the product: returning to a dead streak and a big pile. The welcome
+  // must reframe the gap as a fresh start and shrink the ask, never shame.
+  const longest = fsrsStats?.longestStreak || 0;
+  const isComeback = streak === 0 && longest >= 3 && done === 0;
+
   // One coherent story for ring + CTA. The ring is the habit floor; due is
   // the memory debt — when both speak at once they must not contradict.
   const goalMet = done >= goal;
   // Bound the ask: students decide by time cost, not card count, and large
   // due numbers only shame. Chunk big debts into one session-sized piece —
-  // you never need to clear 87, you need to start.
-  const chunk = Math.min(shownDue, Math.max(goal, 20));
+  // you never need to clear 87, you need to start. Comebacks get an even
+  // smaller piece — momentum matters more than volume on day one back.
+  const chunk = isComeback
+    ? Math.min(shownDue, 10)
+    : Math.min(shownDue, Math.max(goal, 20));
   const ctaTitle = shownDue > 0
-    ? chunk < shownDue
-      ? `Start with ${chunk} — ${mins(chunk)}`
-      : `Review ${shownDue.toLocaleString()} due — ${mins(shownDue)}`
+    ? isComeback
+      ? `Ease back in — ${chunk} card${chunk === 1 ? "" : "s"}, ${mins(chunk)}`
+      : chunk < shownDue
+        ? `Start with ${chunk} — ${mins(chunk)}`
+        : `Review ${shownDue.toLocaleString()} due — ${mins(shownDue)}`
     : "Practice in My Space";
   const ctaSub = shownDue > 0
-    ? goalMet
-      ? "goal met — every extra card is banked memory"
-      : "memory fades fast — catch it today"
+    ? isComeback
+      ? "your cards kept their place — one small session rebuilds the habit"
+      : goalMet
+        ? "goal met — every extra card is banked memory"
+        : "memory fades fast — catch it today"
     : done > 0
       ? "all caught up — memory maintenance complete"
       : "pick any file and dive in";
@@ -149,8 +163,10 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
       <div className="hm-hero-glow" aria-hidden="true" />
       <div className="hm-hero-top">
         <div>
-          <div className="hm-tag"><span className="hm-dot" />TODAY</div>
-          {streakLine && <div className="hm-streakline">{streakLine}</div>}
+          <div className="hm-tag"><span className="hm-dot" />{isComeback ? "WELCOME BACK" : "TODAY"}</div>
+          {isComeback ? (
+            <div className="hm-streakline">🏆 your best was {longest} day{longest === 1 ? "" : "s"} — the record is yours to reclaim</div>
+          ) : streakLine && <div className="hm-streakline">{streakLine}</div>}
           <div className="hm-strip" role="img" aria-label="Reviews per day, last 7 days">
             {strip.map((d) => (
               <span
@@ -162,9 +178,11 @@ function ReturningHero({ fsrsStats, bankDueCount, folders, foldersLoading, prefs
             ))}
           </div>
           <div className="hm-proof">
-            {weekTotal > 0
-              ? <><b>{weekTotal}</b> reviewed this week{week?.masteredThisPeriod ? <> · <b>{week.masteredThisPeriod}</b> mastered</> : null}</>
-              : done > 0 ? <><b>{done}</b> reviewed today</> : "Your week starts here"}
+            {isComeback
+              ? "A fresh week — clean slate, same deck"
+              : weekTotal > 0
+                ? <><b>{weekTotal}</b> reviewed this week{week?.masteredThisPeriod ? <> · <b>{week.masteredThisPeriod}</b> mastered</> : null}</>
+                : done > 0 ? <><b>{done}</b> reviewed today</> : "Your week starts here"}
           </div>
           {masteryPull && (
             <div className="hm-nudge">🏁 {masteryPull.name} — <b>{masteryPull.left}</b> card{masteryPull.left === 1 ? "" : "s"} from full mastery</div>

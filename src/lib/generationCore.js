@@ -50,6 +50,7 @@ CRITICAL INSTRUCTIONS:
 4. Each extracted question has exactly 4 options (A, B, C, D) and one correct answer — EXCEPT true/false questions, which use "format":"truefalse", no "options", and "correct": true or false. A true/false "question" must be a DECLARATIVE statement to be judged (e.g. "The SA node is the heart's primary pacemaker.") — never a question form.
 5. Preserve the original question text, options, and correct answer as written in the document.
 6. Include the explanation only if one is provided in the document; otherwise leave it empty.
+7. If a question or option involves math, equations, or chemical formulas, wrap each mathematical expression in single dollar signs for LaTeX rendering (e.g. $x^2 + y^2$, $\\frac{a}{b}$). Never leave raw \\frac or \\sqrt commands outside dollar delimiters.
 
 Format:
 [
@@ -83,6 +84,7 @@ CRITICAL INSTRUCTIONS:
 4. Questions should test understanding and application, not just memorization.
 5. Include a brief explanation for each question.
 6. Cover the breadth of the content — don't repeat similar questions.
+7. If a question or option involves math, equations, or chemical formulas, wrap each mathematical expression in single dollar signs for LaTeX rendering (e.g. $x^2 + y^2$, $\\frac{a}{b}$). Never leave raw \\frac or \\sqrt commands outside dollar delimiters.
 
 Format:
 [

@@ -3950,3 +3950,8 @@ html[data-theme="light"] .gm-lock { background: #FBE9C4; border-color: rgba(160,
 @media (prefers-reduced-motion: reduce) {
   .sp-due, .mc-due, .smv-recall-banner { animation: none; }
 }
+
+@keyframes fadeOut {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-14px); }
+}

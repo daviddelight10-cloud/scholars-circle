@@ -2,6 +2,7 @@ import { useState, useRef, useCallback } from 'react';
 import { callAI } from '../../lib/aiClient.js';
 import { deriveRating, rateQuestion, masteryDots, readingBudgetMs, isVignette, isRenderableQuestion } from './fsrsBridge.js';
 import QuestionMeta from './QuestionMeta.jsx';
+import MathText from '../../components/MathText.jsx';
 import { HINT_GEMS, trySpendGems } from './survivalStore.js';
 import './streakSurvival.css';
 
@@ -143,7 +144,7 @@ export default function PracticeMcqCard({ question, cardState, onRated, onNext, 
           </span>
         </div>
 
-        <div className={`qtext${isVignette(question) ? ' vignette' : ''}${question.q.length > 450 ? ' xl' : question.q.length > 220 ? ' lg' : ''}`}>{question.q}</div>
+        <div className={`qtext${isVignette(question) ? ' vignette' : ''}${question.q.length > 450 ? ' xl' : question.q.length > 220 ? ' lg' : ''}`}><MathText>{question.q}</MathText></div>
 
         {hintUsed && (
           <div className="hint-box show">💡 {question.hint || 'One wrong option eliminated.'}</div>
@@ -169,7 +170,7 @@ export default function PracticeMcqCard({ question, cardState, onRated, onNext, 
                 onClick={() => handlePick(i)}
               >
                 <span className="ltr">{i + 1}</span>
-                <span className="opt-text">{opt}</span>
+                <span className="opt-text"><MathText>{opt}</MathText></span>
                 <span className="mark">
                   {locked && isAns && (
                     <svg viewBox="0 0 24 24" className="ok"><path d="M5 13l4 4L19 7" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
