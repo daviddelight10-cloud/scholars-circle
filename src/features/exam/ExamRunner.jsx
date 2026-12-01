@@ -42,16 +42,6 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
       .catch(() => {});
   }, [practiceMode]);
 
-  const useHint = useCallback(async () => {
-    const q = items?.[idx];
-    if (!q || q.type !== "mcq" || locked[idx] || elims[idx] || hintCount < 1) return;
-    try {
-      const d = await spendHintToken();
-      setHintCount(d.hintTokens ?? hintCount - 1);
-      const wrong = Object.keys(q.options || {}).filter((k) => k !== q.correct).sort(() => Math.random() - 0.5).slice(0, 2);
-      setElims((m) => ({ ...m, [idx]: wrong }));
-    } catch { /* offline or out of tokens — no spend, no hint */ setHintCount((c) => Math.max(0, c)); }
-  }, [items, idx, locked, elims, hintCount]);
   const isDaily = config.daily === true;
   // Sessions are scoped per challenge so a solo attempt on the same exam
   // can't wrongly resume inside a challenge (or the reverse).
@@ -89,6 +79,20 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
     clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToast(null), 2600);
   }, []);
+
+  // Lives below the useState block: the deps array evaluates at render time,
+  // so referencing items/idx/locked/elims before their const declaration is
+  // a temporal-dead-zone crash that took down every exam run.
+  const useHint = useCallback(async () => {
+    const q = items?.[idx];
+    if (!q || q.type !== "mcq" || locked[idx] || elims[idx] || hintCount < 1) return;
+    try {
+      const d = await spendHintToken();
+      setHintCount(d.hintTokens ?? hintCount - 1);
+      const wrong = Object.keys(q.options || {}).filter((k) => k !== q.correct).sort(() => Math.random() - 0.5).slice(0, 2);
+      setElims((m) => ({ ...m, [idx]: wrong }));
+    } catch { /* offline or out of tokens — no spend, no hint */ setHintCount((c) => Math.max(0, c)); }
+  }, [items, idx, locked, elims, hintCount]);
 
   // ── Init: offer resume if a saved session exists ─────────────────────────
   useEffect(() => {
