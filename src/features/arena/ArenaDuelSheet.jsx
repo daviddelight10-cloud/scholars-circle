@@ -68,7 +68,7 @@ export default function ArenaDuelSheet({ onClose }) {
           <div>
             {err && <div className="adu-err">{err}</div>}
             <button type="button" className="adu-send" style={{ width: "100%" }} disabled={!mcq || busy} onClick={send}>
-              {busy ? "Opening the arena…" : `Challenge ${(opponent.fullName || opponent.username || "").split(" ")[0]}`}
+              {busy ? "Opening the arena…" : `Challenge ${(opponent.name || opponent.fullName || opponent.username || "").split(" ")[0]}`}
             </button>
             <div className="adu-note" style={{ textAlign: "center" }}>They get a push — 10 minutes to take the seat.</div>
           </div>
@@ -82,7 +82,7 @@ export default function ArenaDuelSheet({ onClose }) {
         <div className="adu-label">Your rival</div>
         {opponent ? (
           <div className="adu-picked">
-            <span className="adu-picked-name">{opponent.fullName || opponent.username}</span>
+            <span className="adu-picked-name">{opponent.name || opponent.fullName || opponent.username}</span>
             {opponent.streak > 0 && <span className="adu-streak"><Flame size={11} /> {opponent.streak}</span>}
             <button type="button" className="adu-change" onClick={() => setOpponent(null)}>change</button>
           </div>
@@ -98,7 +98,7 @@ export default function ArenaDuelSheet({ onClose }) {
               {(peers || []).slice(0, 8).map((u) => (
                 <button key={u.id} type="button" className="adu-peer" onClick={() => setOpponent(u)}>
                   <span className="adu-peer-t">
-                    <b>{u.fullName || u.username}</b>
+                    <b>{u.name || u.fullName || u.username}</b>
                     <small>
                       {[u.xp ? `${u.xp} XP` : null, u.isFollowing ? "you follow" : null, u.sameUni ? "your school" : null]
                         .filter(Boolean).join(" · ")}
