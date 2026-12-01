@@ -906,6 +906,7 @@ html[data-theme="light"] .ss-root .btn-continue { color: #ffffff; }
   border-radius:10px; border:1px solid transparent; margin-bottom:4px;
 }
 .ss-root .lg-row.top{box-shadow:inset 3px 0 0 var(--green); background:rgba(74,222,128,0.04);}
+.ss-root .lg-row.demote{box-shadow:inset 3px 0 0 rgba(255,84,112,0.7); background:rgba(255,84,112,0.04);}
 .ss-root .lg-row.you{background:rgba(0,229,255,0.08); border-color:rgba(0,229,255,0.35);}
 .ss-root .lg-rank{font-family:var(--font-mono); font-size:12px; color:var(--text-dim); width:24px; text-align:center;}
 .ss-root .lg-ava{font-size:18px; width:26px; text-align:center;}

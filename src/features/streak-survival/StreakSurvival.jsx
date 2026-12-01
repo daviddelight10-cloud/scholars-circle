@@ -3,7 +3,7 @@ import { callAI } from '../../lib/aiClient.js';
 import { recordPracticeResult } from '../../lib/studyHistory.js';
 import { API_BASE, FREE_TIER_LIMITS } from '../../lib/constants';
 import { recordSurvivalHeartLoss, survivalCooldownRemaining, freeTierPhase, triggerSurvivalCooldown, freeHeartsLeft, restoreSurvivalHeart } from '../../lib/freeTier.js';
-import { getMyLeague, getLeagueStandings, checkBadges } from '../../lib/gamificationApi.js';
+import { checkBadges } from '../../lib/gamificationApi.js';
 import {
   loadSave, mutate, tickDay,
   levelFromXP, titleForLevel,
@@ -1433,9 +1433,18 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     setLeagueBusy(true);
     try {
       const token = JSON.parse(localStorage.getItem('scholars-circle-auth') || '{}').authToken;
-      getMyLeague(token)
-        .then((mine) => getLeagueStandings(token, mine?.tier).then((rows) => setLeague({ mine, rows: Array.isArray(rows) ? rows : [] })))
-        .catch(() => setLeague({ mine: null, rows: [] }))
+      // Cohort-scoped weekly race — same endpoint as the main leaderboard,
+      // so survival players see the identical competition, not a tier-wide crowd.
+      fetch(`${API_BASE}/users/leaderboard?period=weekly`, { headers: { Authorization: `Bearer ${token}` } })
+        .then((r) => r.json())
+        .then((data) => setLeague({
+          entries: Array.isArray(data.entries) ? data.entries : [],
+          me: data.me || null,
+          tier: data.league?.tier || null,
+          zones: data.zones || null,
+          total: data.total || 0,
+        }))
+        .catch(() => setLeague({ entries: [], me: null, tier: null }))
         .finally(() => setLeagueBusy(false));
     } catch { setLeagueBusy(false); }
   }
@@ -2493,21 +2502,34 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
               <button className="modal-close" onClick={() => setModal(null)}>✕</button>
             </div>
             <div className="modal-sub">
-              {league?.mine ? `${league.mine.tier} tier · ${league.mine.weeklyXP} XP this week` : 'real players, weekly XP'}
+              {league?.tier
+                ? `${league.tier} circle · ${league.me?.xp || 0} XP this week${league.zones ? ` · top ${league.zones.promote} promote, bottom ${league.zones.demote} demote` : ''}`
+                : 'your weekly cohort race'}
             </div>
             {leagueBusy && <div className="modal-sub">Loading standings…</div>}
-            {!leagueBusy && league?.rows?.map((row, i) => {
-              const isYou = league.mine && row.userId === league.mine.userId;
+            {!leagueBusy && league?.entries?.map((row, i) => {
+              const rank = i + 1;
+              const inPromote = league.zones && league.total > league.zones.promote + league.zones.demote && rank <= league.zones.promote;
+              const inDemote = league.zones && league.total > league.zones.promote + league.zones.demote && rank > league.total - league.zones.demote;
               return (
-                <div key={row.id || i} className={`lg-row${i < 3 ? ' top' : ''}${isYou ? ' you' : ''}`}>
-                  <span className="lg-rank">{i + 1}</span>
-                  <span className="lg-ava">{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '🎓'}</span>
-                  <span className="lg-name">{row.user?.username || 'player'}{isYou && <span className="you-tag">you</span>}</span>
-                  <span className="lg-xp">{row.weeklyXP} XP</span>
+                <div key={row.userId || i} className={`lg-row${inPromote ? ' top' : ''}${inDemote ? ' demote' : ''}${row.isMe ? ' you' : ''}`}>
+                  <span className="lg-rank">{rank}</span>
+                  <span className="lg-ava">{rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '🎓'}</span>
+                  <span className="lg-name">{row.fullName || row.username || 'player'}{row.isMe && <span className="you-tag">you</span>}</span>
+                  <span className="lg-xp">{row.xp} XP</span>
                 </div>
               );
             })}
-            {!leagueBusy && league && league.rows?.length === 0 && (
+            {/* Pinned self row — survival players off the list still see their race */}
+            {!leagueBusy && league?.me && !league.entries?.some((e) => e.isMe) && (
+              <div className="lg-row you" style={{ marginTop: 6, borderTop: '1px dashed rgba(255,255,255,0.15)' }}>
+                <span className="lg-rank">{league.me.rank}</span>
+                <span className="lg-ava">🎓</span>
+                <span className="lg-name">You<span className="you-tag">you</span></span>
+                <span className="lg-xp">{league.me.xp} XP</span>
+              </div>
+            )}
+            {!leagueBusy && league && league.entries?.length === 0 && (
               <div className="modal-sub">No standings yet — earn XP to appear here.</div>
             )}
           </div>
