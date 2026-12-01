@@ -218,9 +218,10 @@ router.get("/groups/my", requireAuth, async (req, res) => {
     }
     for (const g of created) {
       byId.set(g.id, g);
-      // Creator implicitly reads everything (no membership row until they join)
-      lastReadById.set(g.id, null);
-      mutedById.set(g.id, false);
+      // Creators get a membership row at creation, so a real lastReadAt/mute
+      // may already be mapped — only fall back to null when no row exists.
+      if (!lastReadById.has(g.id)) lastReadById.set(g.id, null);
+      if (!mutedById.has(g.id)) mutedById.set(g.id, false);
     }
 
     const ids = [...byId.keys()];

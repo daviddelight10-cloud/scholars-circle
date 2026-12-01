@@ -260,7 +260,7 @@ router.post("/daily", requireAuth, async (req, res) => {
       pickIds = [...new Set(resourceIds.map(String))].slice(0, 10);
       const rows = await prisma.resource.findMany({
         where: { id: { in: pickIds } },
-        select: { id: true, contentType: true, uploadedBy: true, status: true, mcqData: true, bookmarks: { where: { userId }, select: { userId } } },
+        select: { id: true, contentType: true, uploadedBy: true, status: true, mcqData: true, bookmarks: { where: { userId }, select: { userId: true } } },
       });
       if (rows.length !== pickIds.length) {
         return res.status(400).json({ error: "One of those materials isn't available anymore" });

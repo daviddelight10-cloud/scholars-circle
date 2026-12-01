@@ -178,7 +178,8 @@ router.get("/unread-count", requireAuth, async (req, res) => {
     // Count unread per group: messages not by me, newer than lastReadAt (or all if null).
     const all = new Map();
     for (const m of memberships) all.set(m.classroomId, m.lastReadAt);
-    for (const g of createdGroups) all.set(g.id, null);
+    // Don't clobber a real cursor — creators have membership rows too.
+    for (const g of createdGroups) { if (!all.has(g.id)) all.set(g.id, null); }
 
     const counts = await Promise.all(
       [...all.entries()].map(([cid, lastReadAt]) =>
