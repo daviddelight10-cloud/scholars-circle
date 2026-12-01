@@ -4,6 +4,7 @@ import { recordPracticeResult } from '../../lib/studyHistory.js';
 import { API_BASE, FREE_TIER_LIMITS } from '../../lib/constants';
 import { recordSurvivalHeartLoss, survivalCooldownRemaining, freeTierPhase, triggerSurvivalCooldown, freeHeartsLeft, restoreSurvivalHeart } from '../../lib/freeTier.js';
 import { checkBadges } from '../../lib/gamificationApi.js';
+import PremName from '../../components/PremName.jsx';
 import {
   loadSave, mutate, tickDay,
   levelFromXP, titleForLevel,
@@ -2515,7 +2516,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
                 <div key={row.userId || i} className={`lg-row${inPromote ? ' top' : ''}${inDemote ? ' demote' : ''}${row.isMe ? ' you' : ''}`}>
                   <span className="lg-rank">{rank}</span>
                   <span className="lg-ava">{rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '🎓'}</span>
-                  <span className="lg-name">{row.fullName || row.username || 'player'}{row.isMe && <span className="you-tag">you</span>}</span>
+                  <span className="lg-name">{row.premium ? <PremName name={row.isMe ? 'You' : (row.fullName || row.username || 'player')} /> : (row.fullName || row.username || 'player')}{row.isMe && <span className="you-tag">you</span>}</span>
                   <span className="lg-xp">{row.xp} XP</span>
                 </div>
               );
@@ -2525,7 +2526,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
               <div className="lg-row you" style={{ marginTop: 6, borderTop: '1px dashed rgba(255,255,255,0.15)' }}>
                 <span className="lg-rank">{league.me.rank}</span>
                 <span className="lg-ava">🎓</span>
-                <span className="lg-name">You<span className="you-tag">you</span></span>
+                <span className="lg-name">{league.me.premium ? <PremName name="You" /> : "You"}<span className="you-tag">you</span></span>
                 <span className="lg-xp">{league.me.xp} XP</span>
               </div>
             )}

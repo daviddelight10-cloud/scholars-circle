@@ -4,6 +4,7 @@ import { Avatar } from "../features/feed/feedUi.jsx";
 import { levelProgress } from "../features/streak-survival/survivalStore.js";
 import { useUI } from "../contexts/UIContext.jsx";
 import { useOverlayBackClose } from "../hooks/useOverlayBackClose.js";
+import PremName from "./PremName.jsx";
 
 const TIER_META = {
   bronze:   { icon: "🥉", color: "var(--c-c9824a)" },
@@ -160,14 +161,14 @@ export function Leaderboard({ token }) {
     return (
       <button
         key={e.userId || rank}
-        className={`lb-pod rank${rank}${e.isMe ? " me" : ""}`}
+        className={`lb-pod rank${rank}${e.isMe ? " me" : ""}${e.premium ? " prem" : ""}`}
         onClick={() => openProfile(e)}
       >
         <div className="lb-pod-av">
           {rank === 1 && <span className="lb-pod-crown">👑</span>}
           <Avatar user={e} size={rank === 1 ? 56 : 44} premium={e.premium} />
         </div>
-        <span className="lb-pod-name">{e.premium && <span className="prem-star" title="Premium">⭐</span>}{name}</span>
+        <span className="lb-pod-name">{e.premium ? <PremName name={name} /> : name}</span>
         <LvlChip xp={e.totalXP} />
         <span className="lb-pod-xp">{(e.xp || 0).toLocaleString()} XP</span>
       </button>
@@ -259,13 +260,13 @@ export function Leaderboard({ token }) {
             return (
               <button
                 key={e.userId || e.username}
-                className={`lb-row${e.isMe ? " me" : ""}${z ? ` z-${z}` : ""}`}
+                className={`lb-row${e.isMe ? " me" : ""}${e.premium ? " prem" : ""}${z ? ` z-${z}` : ""}`}
                 onClick={() => openProfile(e)}
               >
                 <span className="lb-rank">{rank}</span>
                 <Avatar user={e} size={34} premium={e.premium} />
                 <span className="lb-name">
-                  <span className="lb-nm">{e.premium && <span className="prem-star" title="Premium">⭐</span>}{e.isMe ? "You" : (e.fullName || e.username)}</span>
+                  <span className="lb-nm">{e.premium ? <PremName name={e.isMe ? "You" : (e.fullName || e.username)} /> : (e.isMe ? "You" : (e.fullName || e.username))}</span>
                   <span className="lb-meta">
                     {e.streak > 0 && <>🔥 {e.streak}d</>}
                     {e.streak > 0 && e.duelWins > 0 && " · "}
@@ -302,7 +303,7 @@ export function Leaderboard({ token }) {
           <span className="lb-rank">{meEntry.rank}</span>
           <Avatar user={meEntry} size={34} premium={meEntry.premium} />
           <span className="lb-name">
-            <span className="lb-nm">You</span>
+            <span className="lb-nm">{meEntry.premium ? <PremName name="You" /> : "You"}</span>
             <span className="lb-pin-sub">
               {meEntry.rank === 1
                 ? "You're leading — defend it"
@@ -332,7 +333,7 @@ export function Leaderboard({ token }) {
                 <div className="lb-sheet-head">
                   <Avatar user={profile} size={52} premium={selectedUser.premium} />
                   <div className="lb-sheet-id">
-                    <h3>{selectedUser.premium && <span className="prem-star" title="Premium">⭐</span>}{profile.fullName || profile.username}</h3>
+                    <h3>{selectedUser.premium ? <PremName name={profile.fullName || profile.username} /> : (profile.fullName || profile.username)}</h3>
                     <span>
                       @{profile.username}
                       {profile.level ? ` · ${profile.level}` : ""}

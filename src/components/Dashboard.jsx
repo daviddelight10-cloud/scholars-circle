@@ -18,6 +18,7 @@ import HIcon from "./home/HIcon.jsx";
 import ThemePill from "./home/ThemePill.jsx";
 import ArenaCard from "./home/ArenaCard.jsx";
 import AvatarMark from "./AvatarMark.jsx";
+import PremName from "./PremName.jsx";
 import { useStreakMoment } from "../hooks/useStreakMoment.js";
 import { useUI } from "../contexts/UIContext.jsx";
 import { API_BASE } from "../lib/constants";
@@ -528,7 +529,7 @@ export default function Dashboard({
     const rows = leagueInfo.entries.map((e, i) => ({
       userId: e.userId, username: e.fullName || e.username || "scholar",
       rank: i + 1, xp: e.xp || 0,
-      me: !!e.isMe, avatar: e.avatar,
+      me: !!e.isMe, avatar: e.avatar, premium: !!e.premium,
     }));
     const mine = rows.find((r) => r.me);
     const top = rows.slice(0, 5);
@@ -842,10 +843,10 @@ export default function Dashboard({
                   {leagueRows.shown.map((r) => (
                     <div key={r.userId || r.username} className={`hm-mrow${r.me ? " me" : ""}`}>
                       <span className="hm-rk">{r.rank}</span>
-                      <AvatarMark avatar={r.avatar} name={r.username} size={34}
+                      <AvatarMark avatar={r.avatar} name={r.username} size={34} premium={r.premium}
                         className="hm-av2" style={r.avatar ? {} : { background: r.me ? "#F5A623" : avColor(r.username), color: "#1B1A17" }} />
                       <div className="hm-mn">
-                        {r.me ? "You" : r.username}
+                        {r.premium ? <PremName name={r.me ? "You" : r.username} /> : (r.me ? "You" : r.username)}
                         <div className="hm-mpb"><i style={{ width: `${leagueRows.max ? Math.max(3, Math.round((r.xp / leagueRows.max) * 100)) : 0}%` }} /></div>
                       </div>
                       <span className="hm-mc">{r.xp.toLocaleString()}<small>XP</small></span>
@@ -862,10 +863,10 @@ export default function Dashboard({
                   {circleShown.map((r) => (
                     <div key={r.userId || r.username} className={`hm-mrow${r.me ? " me" : ""}`}>
                       <span className="hm-rk">{r.rank}</span>
-                      <AvatarMark avatar={r.avatar} name={r.username} size={34}
+                      <AvatarMark avatar={r.avatar} name={r.username} size={34} premium={r.premium}
                         className="hm-av2" style={r.avatar ? {} : { background: r.me ? "#F5A623" : avColor(r.username), color: "#1B1A17" }} />
                       <div className="hm-mn">
-                        {r.me ? "You" : r.username}
+                        {r.premium ? <PremName name={r.me ? "You" : r.username} /> : (r.me ? "You" : r.username)}
                         <div className="hm-mpb"><i style={{ width: `${circleMax ? Math.max(3, Math.round((r.xp / circleMax) * 100)) : 0}%` }} /></div>
                       </div>
                       <span className="hm-mc">{r.xp.toLocaleString()}<small>XP</small></span>

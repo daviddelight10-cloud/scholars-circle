@@ -1175,8 +1175,10 @@ html[data-theme="light"] .card:hover {
   display: flex; align-items: center; gap: 10px; width: 100%;
   padding: 9px 12px; border-radius: 12px; margin-top: 2px;
   position: sticky; bottom: 8px; z-index: 5;
-  background: rgba(245,166,35,0.12); border: 1px solid rgba(245,166,35,0.45);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  /* Solid tinted fill, no backdrop-filter — blur on a sticky element forces
+     expensive repaints every scroll frame on iOS (visible as jitter). */
+  background: linear-gradient(rgba(245,166,35,0.14), rgba(245,166,35,0.14)), var(--app-card, #191713);
+  border: 1px solid rgba(245,166,35,0.45);
   box-shadow: 0 4px 20px rgba(0,0,0,0.25); min-height: 52px;
 }
 .lb-pin .lb-nm { color: #F5A623; }
@@ -2545,6 +2547,21 @@ body {
   transition: padding 0.25s ease;
 }
 .pg-root.scrolled .pg-head { padding-top: calc(2px + env(safe-area-inset-top)); padding-bottom: 6px; }
+
+/* The negative margin must never exceed .app's actual padding or the head
+   physically overflows the viewport — iOS then rubber-bands the whole page
+   sideways on drag. .app pads 8px on phones (!important rule wins over the
+   earlier 10px), 6px on ultra-small. */
+@media (max-width: 768px) {
+  .pg-head { margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
+}
+@media (max-width: 380px) {
+  .pg-head { margin: 0 -6px; padding-left: 6px; padding-right: 6px; }
+}
+@media (min-width: 1025px) {
+  /* Desktop .app pads 20px — the -16px base would leave the head inset 4px */
+  .pg-head { margin: 0 -20px; padding-left: 20px; padding-right: 20px; }
+}
 
 /* iOS-style large title — collapses into the sub-tab bar on scroll */
 .pg-title {
@@ -8582,6 +8599,50 @@ button:active:not(:disabled), [role="button"]:active:not(:disabled) {
 }
 .prem-lock:active { transform: scale(0.95); }
 .prem-star { color: #F5C542; font-size: 0.85em; margin-right: 3px; }
+
+/* ── Premium showcase — shimmering gold name writing + row/avatar prestige ── */
+.prem-name {
+  background: linear-gradient(100deg, #B8860B 0%, #F5C542 30%, #FFF3C4 50%, #F5C542 70%, #B8860B 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent;
+  animation: prem-shimmer 4.5s ease-in-out infinite;
+}
+@keyframes prem-shimmer {
+  0%, 100% { background-position: 110% 0; }
+  50% { background-position: -10% 0; }
+}
+.prem-diamond {
+  display: inline-block; flex-shrink: 0; vertical-align: -1px;
+  margin-left: 4px; color: #F5C542;
+  filter: drop-shadow(0 0 3px rgba(245, 197, 66, 0.6));
+}
+/* Premium rows — whisper of gold so prestige reads at a glance. Scoped
+   away from me/zone rows: those stronger semantics always win the card
+   tint, while the gold name + halo still carry the prestige inside. */
+.lb-row.prem:not(.me):not(.z-promote):not(.z-demote) {
+  background: linear-gradient(90deg, rgba(245, 197, 66, 0.07), transparent 55%), var(--app-card);
+  border-color: rgba(245, 197, 66, 0.22);
+}
+.lb-row.prem:not(.me):not(.z-promote):not(.z-demote):hover { border-color: rgba(245, 197, 66, 0.45); }
+/* Zone semantics always win the left edge over premium tinting */
+.lb-row.z-promote { border-left: 3px solid rgba(61,214,140,0.7) !important; }
+.lb-row.z-demote { border-left: 3px solid rgba(255,84,112,0.6) !important; }
+/* Podium amplification — the showcase spots carry the loudest prestige */
+.lb-pod.prem .lb-pod-av .fd-prem-ring {
+  box-shadow: 0 0 22px rgba(245, 197, 66, 0.6), 0 0 6px rgba(245, 197, 66, 0.4);
+}
+.lb-pod.prem .lb-pod-name { font-weight: 800; }
+@media (prefers-reduced-motion: reduce) {
+  .prem-name { animation: none; background-position: 50% 0; }
+}
+html[data-theme="light"] .prem-name {
+  background: linear-gradient(100deg, #7A5200 0%, #A9760B 30%, #D4A017 50%, #A9760B 70%, #7A5200 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent;
+}
+html[data-theme="light"] .prem-diamond { color: #A9760B; }
 html[data-theme="light"] .prem-lock { color: #8A5A00; }
 html[data-theme="light"] .prem-star { color: #8A5A00; }
 

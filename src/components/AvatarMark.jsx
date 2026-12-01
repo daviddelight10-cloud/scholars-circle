@@ -16,19 +16,22 @@ function nameHash(name) {
 const isImg = (s) => !!s && /^(https?:|data:|blob:)/.test(s);
 const isEmoji = (s) => !!s && !isImg(s) && !s.includes(":") && [...s].length <= 4;
 
-export default function AvatarMark({ avatar, name = "?", size = 38, color, className = "", style = {} }) {
+export default function AvatarMark({ avatar, name = "?", size = 38, color, className = "", style = {}, premium = false }) {
   const char = avatarKeyOf(avatar);
   const def = char ? findAvatar(char) : null;
   const display = name || "?";
   const box = {
-    width: size, height: size, borderRadius: "50%", overflow: "hidden",
+    // Inside the premium halo the ring's CSS owns the geometry — inline
+    // width/height here would fight it (same trick as feedUi's Avatar).
+    ...(premium ? {} : { width: size, height: size }),
+    borderRadius: "50%", overflow: "hidden",
     display: "flex", alignItems: "center", justifyContent: "center",
     background: def || isEmoji(avatar) ? "none" : color || COLORS[nameHash(display) % COLORS.length],
     color: "var(--app-text)", fontWeight: 700, fontSize: size * 0.36, flexShrink: 0,
     fontFamily: "inherit", lineHeight: 1, userSelect: "none",
     ...style,
   };
-  return (
+  const inner = (
     <span className={`avm ${className}`} style={box} aria-hidden="true">
       {def ? (
         <svg width={size} height={size} viewBox="0 0 64 64" dangerouslySetInnerHTML={{ __html: def.svg }} />
@@ -41,4 +44,6 @@ export default function AvatarMark({ avatar, name = "?", size = 38, color, class
       )}
     </span>
   );
+  if (!premium) return inner;
+  return <span className="fd-prem-ring" style={{ width: size + 5, height: size + 5, display: "inline-block", flexShrink: 0 }}>{inner}</span>;
 }

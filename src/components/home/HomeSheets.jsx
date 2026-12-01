@@ -5,6 +5,7 @@ import { lapsedSubjects } from "../../lib/homeUtils.js";
 import { levelProgress } from "../../features/streak-survival/survivalStore.js";
 import { localDayKey } from "../../lib/dayKey.js";
 import AvatarMark from "../AvatarMark.jsx";
+import PremName from "../PremName.jsx";
 import { examKeyOf, daysUntil, needPerDay, todayIso } from "../../hooks/useReviewPlan.js";
 
 const FREEZE_COST = 15; // matches the Streak Survival in-game shop price
@@ -158,9 +159,9 @@ export function BoardSheet({ open, onClose, entries, userName, myIdx = -1, onInv
           return (
             <div key={e.userId || e.username || i} className={`hm-lb-row${isMe ? " me" : ""}`}>
               <span className="hm-lb-rank">{i + 1}</span>
-              <AvatarMark avatar={e.avatar} name={name} size={32} className="hm-lb-av" style={e.avatar ? {} : { background: avColor(name) }} />
+              <AvatarMark avatar={e.avatar} name={name} size={32} premium={e.premium} className="hm-lb-av" style={e.avatar ? {} : { background: avColor(name) }} />
               <div className="hm-lb-name">
-                <h4>{name}</h4>
+                <h4>{e.premium ? <PremName name={name} /> : name}</h4>
                 {e.streak > 0 && (
                   <span><HIcon name="flame" size={9} color="#FF8A3D" />{e.streak}d streak</span>
                 )}
@@ -172,8 +173,8 @@ export function BoardSheet({ open, onClose, entries, userName, myIdx = -1, onInv
         {meEntry && (
           <div className="hm-lb-row me" style={{ marginTop: 6, borderTop: "1px dashed var(--hm-stroke)" }}>
             <span className="hm-lb-rank">{myIdx + 1}</span>
-            <AvatarMark avatar={meEntry.avatar} name="You" size={32} className="hm-lb-av" style={meEntry.avatar ? {} : { background: avColor("You") }} />
-            <div className="hm-lb-name"><h4>You</h4></div>
+            <AvatarMark avatar={meEntry.avatar} name="You" size={32} premium={meEntry.premium} className="hm-lb-av" style={meEntry.avatar ? {} : { background: avColor("You") }} />
+            <div className="hm-lb-name"><h4>{meEntry.premium ? <PremName name="You" /> : "You"}</h4></div>
             <span className="hm-lb-xp">{(meEntry.xp || 0).toLocaleString()} XP</span>
           </div>
         )}

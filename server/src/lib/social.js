@@ -5,6 +5,8 @@ export const AUTHOR_SELECT = {
   username: true,
   fullName: true,
   role: true,
+  isActivated: true,
+  activationExpiry: true,
   userProfile: {
     select: {
       avatar: true,
@@ -15,6 +17,13 @@ export const AUTHOR_SELECT = {
     },
   },
 };
+
+// Same definition as the leaderboard: staff roles, or an active subscription.
+export function isPremiumUser(u) {
+  if (!u) return false;
+  if (["TEACHER", "LECTURER", "ADMIN"].includes(String(u.role || "").toUpperCase())) return true;
+  return u.isActivated === true && (!u.activationExpiry || new Date(u.activationExpiry) > new Date());
+}
 
 export function publicUser(u) {
   if (!u) return null;
@@ -28,5 +37,6 @@ export function publicUser(u) {
     level: p.level || null,
     department: p.department || null,
     uni: p.university?.name || null,
+    premium: isPremiumUser(u),
   };
 }

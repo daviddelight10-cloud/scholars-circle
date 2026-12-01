@@ -104,7 +104,11 @@ function nameHash(name) {
   return Math.abs(h);
 }
 
-export function Avatar({ user, uri, name, size = 38, live = false, premium = false }) {
+export function Avatar({ user, uri, name, size = 38, live = false, premium }) {
+  // Auto-detect: callers pass user objects straight from the server, which
+  // now carries premium on every social surface — the halo lights up app-wide
+  // without every call site threading the prop. Explicit premium={false} wins.
+  if (premium === undefined) premium = !!user?.premium;
   const displayName = name || user?.name || user?.fullName || user?.username || "?";
   const src = uri || user?.avatar;
   const [failedSrc, setFailedSrc] = useState(null);
@@ -112,10 +116,11 @@ export function Avatar({ user, uri, name, size = 38, live = false, premium = fal
   const def = okSrc ? findAvatar(avatarKeyOf(okSrc)) : null;      // "char:<id>" → SVG persona
   const emoji = okSrc && !def && !okSrc.includes(":") && !okSrc.includes("/") && [...okSrc].length <= 4 ? okSrc : null;
   const showImg = okSrc && !def && !emoji;
+  const wrapped = live || premium;
   const inner = (
     <div
       className={`fd-avatar${premium ? " prem" : ""}`}
-      style={live
+      style={wrapped
         ? { fontSize: size * 0.36, background: def || emoji ? "transparent" : AVATAR_COLORS[nameHash(displayName) % AVATAR_COLORS.length] }
         : { width: size, height: size, fontSize: size * 0.36, background: def || emoji ? "transparent" : AVATAR_COLORS[nameHash(displayName) % AVATAR_COLORS.length] }}
     >
@@ -130,7 +135,12 @@ export function Avatar({ user, uri, name, size = 38, live = false, premium = fal
       )}
     </div>
   );
-  if (!live) return inner;
+  if (!live) {
+    // Premium halo — rotating conic gold ring. Live presence wins when both
+    // apply (stories context); the inner gold border still hints premium.
+    if (!premium) return inner;
+    return <div className="fd-prem-ring" style={{ width: size + 5, height: size + 5 }}>{inner}</div>;
+  }
   // Stories-style live presence ring (conic green→blue, slowly rotating)
   return <div className="fd-story-ring" style={{ width: size + 8, height: size + 8 }}>{inner}</div>;
 }

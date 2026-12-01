@@ -36,14 +36,18 @@ function Progress({
   // Guard against stale sub-tab values (e.g. removed "badges"/"arena") persisted in UI context
   const progressSubTab = SUB_TABS.some((t) => t.id === progressSubTabProp_) ? progressSubTabProp_ : "leaderboard";
 
-  // App-feel chrome: large title collapses into the sticky sub-tab bar on scroll
+  // App-feel chrome: large title collapses into the sticky sub-tab bar on scroll.
+  // Hysteresis is load-bearing: collapsing the title shrinks the page, which
+  // drops scrollY back down — with a single threshold the state flip-flops
+  // every frame (the iPhone "shake"). Enter above 40, exit below 10, and the
+  // 30px dead zone makes the loop impossible no matter how much height changes.
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const onScroll = (e) => {
       const y = e.target === document
         ? (document.documentElement.scrollTop || document.body.scrollTop)
         : e.target.scrollTop;
-      setScrolled(y > 24);
+      setScrolled((prev) => (prev ? y > 10 : y > 40));
     };
     // capture: true catches inner scroll containers too, not just window
     window.addEventListener("scroll", onScroll, { passive: true, capture: true });

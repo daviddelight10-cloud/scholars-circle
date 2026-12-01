@@ -415,6 +415,30 @@ html[data-theme="light"] .fd-tag.question.answered { color: #0b5a3a; background:
 .fd-avatar img { width: 100%; height: 100%; object-fit: cover; }
 /* Premium prestige — gold ring, pure cosmetic */
 .fd-avatar.prem { border: 2px solid #F5C542; box-shadow: 0 0 10px rgba(245, 197, 66, 0.35); }
+/* Premium halo — rotating conic gold ring around the avatar. Same structure
+   as fd-story-ring: wrapper sized inline, avatar fills the inner cutout. */
+.fd-prem-ring {
+  position: relative; border-radius: 50%; flex-shrink: 0;
+  box-shadow: 0 0 14px rgba(245, 197, 66, 0.45), 0 0 4px rgba(245, 197, 66, 0.3);
+}
+.fd-prem-ring::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 30deg, #B8860B, #F5C542 25%, #FFF3C4 50%, #F5C542 75%, #B8860B);
+  animation: fd-ring-spin 5s linear infinite;
+}
+.fd-prem-ring .fd-avatar,
+.fd-prem-ring .avm {
+  position: absolute; inset: 2.5px;
+  width: auto; height: auto;
+  border: 2px solid var(--fd-bg, #0f0e0b);
+  border-radius: 50%;
+  display: grid; place-items: center;
+  box-shadow: none;
+  box-sizing: border-box;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fd-prem-ring::before { animation: none; }
+}
 
 /* ─── Resource block ─── */
 .fd-resource, .fd-folder {
