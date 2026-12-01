@@ -5,7 +5,7 @@ import { DISCIPLINES } from "../AITutor/disciplines.js";
 import { ACADEMIC_LEVELS } from "../StudentProfile.jsx";
 import TabSkeleton from "../../components/TabSkeleton.jsx";
 import ConfirmModal from "./ConfirmModal.jsx";
-import { API_BASE, FREE_TIER_ACHIEVEMENTS } from "../../lib/constants";
+import { API_BASE } from "../../lib/constants";
 import { planLabel } from "../../lib/plans";
 import { version } from "../../../package.json";
 import ExitPill from "../../components/ExitPill.jsx";
@@ -276,48 +276,6 @@ export default function SettingsPage({
           <span className="st-chev">›</span>
         </a>
       </div>
-
-      {/* Free trial progress */}
-      {freeTierMode && freeTierUsage?.freeTierProgress && (
-        <>
-          <div className="st-glabel">Free Trial Progress</div>
-          <div className="st-group" style={{ padding: 14 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8 }}>
-              {FREE_TIER_ACHIEVEMENTS.map((ach) => {
-                const earned = freeTierUsage.freeTierProgress.achievements?.includes(ach.id);
-                return (
-                  <div key={ach.id} style={{
-                    background: earned ? "rgba(61,220,132,.08)" : "var(--st-card2)",
-                    border: `1px solid ${earned ? "rgba(61,220,132,.25)" : "var(--st-line)"}`,
-                    borderRadius: 12, padding: 12, opacity: earned ? 1 : 0.6,
-                  }}>
-                    <div style={{ fontSize: 18 }}>{ach.icon}</div>
-                    <div style={{ fontWeight: 600, fontSize: 12, marginTop: 4 }}>{ach.label}</div>
-                    <div style={{ fontSize: 10, marginTop: 2, color: "var(--st-muted)" }}>{ach.desc}</div>
-                    {earned && <div style={{ color: "var(--st-green)", fontSize: 10, marginTop: 4, fontWeight: 600 }}>✓ Earned</div>}
-                  </div>
-                );
-              })}
-            </div>
-            <div style={{ marginTop: 14, padding: 12, background: "rgba(255,214,10,.06)", borderRadius: 12, border: "1px solid rgba(255,214,10,.15)" }}>
-              <div style={{ fontWeight: 600, marginBottom: 6, fontSize: 13 }}>
-                Completion: {Math.round(((freeTierUsage.freeTierProgress.achievements?.length || 0) / FREE_TIER_ACHIEVEMENTS.length) * 100)}%
-              </div>
-              <div style={{ height: 6, background: "var(--app-tint-soft)", borderRadius: 3, overflow: "hidden" }}>
-                <div style={{
-                  height: "100%",
-                  width: `${((freeTierUsage.freeTierProgress.achievements?.length || 0) / FREE_TIER_ACHIEVEMENTS.length) * 100}%`,
-                  background: "linear-gradient(90deg, var(--st-accent2), var(--st-accent))",
-                  transition: "width 0.3s",
-                }} />
-              </div>
-              <button onClick={onShowPaymentModal} className="st-save st-press" style={{ marginTop: 10, width: "100%", padding: 12, fontSize: 13 }}>
-                ⭐ Upgrade to Full Version
-              </button>
-            </div>
-          </div>
-        </>
-      )}
 
       {/* Danger zone */}
       <div className="st-glabel">Danger zone</div>

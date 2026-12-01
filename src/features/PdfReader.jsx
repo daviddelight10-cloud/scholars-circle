@@ -145,10 +145,10 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
   const T = THEMES[theme];
 
   // Page-canvas filter: theme base + user brightness multiplier.
-  // "dark" inverts the raster — black text becomes light on a dark page.
+  // "dark" no longer inverts the raster — paper stays true to the document
+  // (images, diagrams, colors exactly as authored); the chrome alone goes dark.
   const pageCssFilter = () => {
-    const base = theme === "dark" ? "invert(1) hue-rotate(180deg)"
-      : theme === "sepia" ? "sepia(0.6) brightness(0.95) contrast(0.92)"
+    const base = theme === "sepia" ? "sepia(0.6) brightness(0.95) contrast(0.92)"
       : "";
     const b = readerBrightness !== 1 ? ` brightness(${readerBrightness.toFixed(2)})` : "";
     return (base + b) || "none";
@@ -1518,7 +1518,7 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
                 borderRadius: 2,
                 zIndex: 5,
                 cursor: "pointer",
-                mixBlendMode: (theme === "dark") ? "screen" : "multiply",
+                mixBlendMode: "multiply",
               }}
             />
           ))
@@ -1556,7 +1556,7 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
           left: `${r[0] * 100}%`, top: `${r[1] * 100}%`,
           width: `${(r[2] - r[0]) * 100}%`, height: `${(r[3] - r[1]) * 100}%`,
           background: "rgba(79,142,247,0.3)",
-          mixBlendMode: (theme === "dark") ? "screen" : "multiply",
+          mixBlendMode: "multiply",
           borderRadius: 2,
           zIndex: 6,
           pointerEvents: "none",
@@ -4900,7 +4900,7 @@ Passage:
                         boxShadow: themePref === "dark" ? "0 0 8px rgba(79,142,247,0.4)" : "none",
                       }}
                       onClick={() => { setThemePref("dark"); }}
-                      title="Dark — full invert"
+                      title="Dark — dark chrome, true paper"
                     >
                       Aa
                     </button>
@@ -5795,7 +5795,7 @@ Passage:
                 style={{
                   position: "absolute", top: 0, left: 0, overflow: "hidden",
                   pointerEvents: "auto", userSelect: "text", zIndex: 5,
-                  mixBlendMode: theme === "dark" ? "difference" : "normal",
+                  mixBlendMode: "normal",
                 }}
               />
               {/* Text-anchored highlights + notes (normalized rect overlays) */}
@@ -5811,7 +5811,7 @@ Passage:
                       left: `${r[0] * 100}%`, top: `${r[1] * 100}%`,
                       width: `${(r[2] - r[0]) * 100}%`, height: `${(r[3] - r[1]) * 100}%`,
                       background: m.color,
-                      mixBlendMode: (theme === "dark") ? "screen" : "multiply",
+                      mixBlendMode: "multiply",
                       borderRadius: 2,
                       zIndex: 6,
                       cursor: "pointer",
@@ -5896,7 +5896,7 @@ Passage:
                     style={{
                       position: "absolute", top: 0, left: 0, overflow: "hidden",
                       pointerEvents: "auto", userSelect: "text", zIndex: 5,
-                      mixBlendMode: theme === "dark" ? "difference" : "normal",
+                      mixBlendMode: "normal",
                     }}
                   />
                   {/* Text-anchored highlights + notes */}
@@ -5912,7 +5912,7 @@ Passage:
                           left: `${r[0] * 100}%`, top: `${r[1] * 100}%`,
                           width: `${(r[2] - r[0]) * 100}%`, height: `${(r[3] - r[1]) * 100}%`,
                           background: m.color,
-                          mixBlendMode: (theme === "dark") ? "screen" : "multiply",
+                          mixBlendMode: "multiply",
                           borderRadius: 2,
                           zIndex: 6,
                           cursor: "pointer",
@@ -5968,7 +5968,7 @@ Passage:
                         style={{
                           position: "absolute", top: 0, left: 0, overflow: "hidden",
                           pointerEvents: "auto", userSelect: "text", zIndex: 5,
-                          mixBlendMode: theme === "dark" ? "difference" : "normal",
+                          mixBlendMode: "normal",
                         }}
                       />
                       {/* Text-anchored highlights + notes */}
@@ -5984,7 +5984,7 @@ Passage:
                               left: `${r[0] * 100}%`, top: `${r[1] * 100}%`,
                               width: `${(r[2] - r[0]) * 100}%`, height: `${(r[3] - r[1]) * 100}%`,
                               background: m.color,
-                              mixBlendMode: (theme === "dark") ? "screen" : "multiply",
+                              mixBlendMode: "multiply",
                               borderRadius: 2,
                               zIndex: 6,
                               cursor: "pointer",
@@ -6049,7 +6049,7 @@ Passage:
                     </>
                   ) : (
                     // Placeholder for off-screen page — maintains scroll dimensions
-                    <div style={{ width: dims.width || "100%", height: dims.height || 200, background: (theme === "dark") ? "#1e1e28" : "#f0f0f0" }} />
+                    <div style={{ width: dims.width || "100%", height: dims.height || 200, background: "#f0f0f0" }} />
                   )}
                   <span style={s.pageLabel}>{pg}</span>
                 </div>

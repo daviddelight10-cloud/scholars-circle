@@ -765,11 +765,33 @@ html[data-theme="light"] .hm-nudge { color: #92610a; }
 
 /* ================= TABLET ≥640px ================= */
 @media (min-width: 640px) {
-  .hm-inner { max-width: 640px; margin: 0 auto; padding: 0 24px; }
+  .hm-inner { max-width: 760px; margin: 0 auto; padding: 0 24px; }
   .hm-rail { margin: 0; padding: 2px 0 4px; }
   .hm-doc { flex-basis: 46%; width: auto; }
   .hm-folder { flex-basis: 44%; width: 44%; }
   .hm-sec-head h2 { font-size: 18px; }
+
+  /* Real two-column flow instead of a centered phone column — hero leads
+     full-width, the rest dense-pack in pairs at natural heights. */
+  .hm-content {
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+    gap: 16px; align-items: start; grid-auto-flow: dense;
+  }
+  .hm-content > * { min-width: 0; margin-top: 0 !important; }
+  .hm-sec-hero { grid-column: 1 / -1; }
+  .hm-sec-jump { grid-column: 1 / -1; }
+  .hm-sec-foryou { grid-column: 1 / -1; }
+  .hm-section { margin-top: 0; }
+  .hm-hero { margin-top: 0; }
+  .hm-rail { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; overflow: visible; }
+  .hm-rail > * { min-width: 0; }
+  .hm-doc { flex: auto; width: auto; }
+  .hm-folder { flex: auto; width: auto; }
+}
+
+/* Wide tablet / small laptop window — let the rails breathe with 3-up */
+@media (min-width: 900px) and (max-width: 1023px) {
+  .hm-inner { max-width: 860px; }
 }
 
 /* ================= LAPTOP ≥1024px ================= */
@@ -779,25 +801,20 @@ html[data-theme="light"] .hm-nudge { color: #92610a; }
   .hm-head { margin-top: 0; }
   .hm-gamebar { margin-top: 2px; flex: 1; min-width: 0; }
 
+  /* Dense-packing two-column flow — no named template, so sections that
+     render conditionally (jump-back-in, for-you, setup) can never leave
+     holes or auto-place into random cells. Hero leads full-width; every
+     other section flows into the tighter column at its natural height. */
   .hm-content {
     display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 22px; align-items: start;
     margin-top: 24px;
-    grid-template-areas:
-      "hero jump"
-      "arena quests"
-      "foryou foryou"
-      "library circle";
+    grid-auto-flow: dense;
   }
-  .hm-content > * { min-width: 0; }
-  .hm-sec-hero { grid-area: hero; }
-  .hm-sec-arena { grid-area: arena; margin-top: 0; }
-  .hm-sec-quests { grid-area: quests; }
-  .hm-sec-jump { grid-area: jump; }
-  .hm-sec-foryou { grid-area: foryou; }
-  .hm-sec-library { grid-area: library; }
-  .hm-sec-circle { grid-area: circle; height: 100%; }
+  .hm-content > * { min-width: 0; margin-top: 0 !important; }
+  .hm-sec-hero { grid-column: 1 / -1; }
+  .hm-sec-jump { grid-column: 1 / -1; }
+  .hm-sec-foryou { grid-column: 1 / -1; }
   .hm-section { margin-top: 0; }
-  .hm-sec-hero { margin-top: 0; }
   .hm-hero { margin-top: 0; }
 
   .hm-rail { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; overflow: visible; }
