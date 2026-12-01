@@ -58,19 +58,43 @@ function parseJson(v) {
 /** Every usable question across the user's own + saved practice-question (MCQ)
  * sets. Mock exams are deliberately excluded — the daily is a practice
  * challenge, not an exam. Pass resourceIds to restrict the pool to the
- * materials the user picked in the Arena. */
+ * materials the user picked in the Arena.
+ *
+ * Ownership resolves through the document layer: users own and bookmark
+ * *documents* (PDFs in their spaces), while questions live on derived MCQ
+ * variant resources keyed by sourceResourceId. A pool that only looks at
+ * directly-owned/bookmarked MCQ rows is empty for most users — so we include
+ * every MCQ variant whose SOURCE document the user owns or bookmarked, plus
+ * variants derived from those. */
 async function gatherDailyPool(userId, subject = null, resourceIds = null) {
+  // The documents whose question variants belong in this user's pool.
+  const myDocs = await prisma.resource.findMany({
+    where: { OR: [{ uploadedBy: userId }, { bookmarks: { some: { userId } } }] },
+    select: { id: true },
+    take: 500,
+  });
+  const docIds = myDocs.map((d) => d.id);
+
   const rows = await prisma.resource.findMany({
     where: {
       contentType: "mcq",
       ...(Array.isArray(resourceIds) && resourceIds.length
-        ? { id: { in: resourceIds } }
-        : { OR: [{ uploadedBy: userId }, { bookmarks: { some: { userId } } }] }),
+        ? // Picked ids may be variant ids OR document ids — match either layer.
+          { OR: [{ id: { in: resourceIds } }, { sourceResourceId: { in: resourceIds } }] }
+        : {
+            OR: [
+              { uploadedBy: userId },
+              { bookmarks: { some: { userId } } },
+              // Variants derived from any document the user owns or saved —
+              // this is where practice questions actually live.
+              ...(docIds.length ? [{ sourceResourceId: { in: docIds } }] : []),
+            ],
+          }),
       ...(subject ? { subject: { equals: subject, mode: "insensitive" } } : {}),
     },
     select: { id: true, subject: true, contentType: true, mcqData: true },
     orderBy: { updatedAt: "desc" },
-    take: 200,
+    take: 300,
   });
   const seen = new Set();
   const pool = [];
@@ -243,7 +267,10 @@ router.post("/daily", requireAuth, async (req, res) => {
       }
       for (const r of rows) {
         const accessible = r.uploadedBy === userId || r.status === "approved" || r.bookmarks.length > 0;
-        if (r.contentType !== "mcq" || !r.mcqData || !accessible) {
+        // Picks may be MCQ variants or the source documents they're derived
+        // from — the pool resolver maps documents to their variants.
+        const usable = r.contentType === "mcq" ? !!r.mcqData : true;
+        if (!usable || !accessible) {
           return res.status(403).json({ error: "You can't use one of those materials for a challenge" });
         }
       }

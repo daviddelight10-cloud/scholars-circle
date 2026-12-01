@@ -253,6 +253,15 @@
 }
 
 /* material picker — multi-select rows inside the builder */
+.dc-mat-search {
+  width: 100%; margin-top: 8px; padding: 9px 13px;
+  border-radius: 11px; font-family: inherit; font-size: 13px;
+  color: inherit; outline: none;
+  border: 1px solid var(--app-line, rgba(255,255,255,.09));
+  background: var(--app-tint-soft, rgba(255,255,255,.04));
+}
+.dc-mat-search:focus { border-color: rgba(255,181,71,.5); }
+.dc-mat-search::placeholder { opacity: .5; }
 .dc-materials {
   display: flex; flex-direction: column; gap: 6px;
   max-height: 210px; overflow-y: auto; margin-top: 8px;

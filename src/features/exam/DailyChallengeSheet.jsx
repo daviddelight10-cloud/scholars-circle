@@ -58,7 +58,10 @@ export default function DailyChallengeSheet({ onClose, onCreated }) {
       const seen = new Set();
       const merged = [];
       for (const r of [...(uploads || []), ...(bookmarks || [])]) {
-        if (r?.id && !seen.has(r.id) && mcqVariant(r)) {
+        // Skip derived variants (sourceResourceId set) — they're the question
+        // sets OF a document, not materials themselves. The document row
+        // already represents them; picking it draws from all its variants.
+        if (r?.id && !seen.has(r.id) && !r.sourceResourceId && mcqVariant(r)) {
           seen.add(r.id);
           merged.push(r);
         }
@@ -75,7 +78,7 @@ export default function DailyChallengeSheet({ onClose, onCreated }) {
       // Hand-picked sets — rough client count; the server applies the real
       // usability filter (4 options / true-false) at creation time.
       return picked.reduce((sum, id) => {
-        const m = materials.find((r) => mcqVariant(r)?.id === id);
+        const m = materials.find((r) => r.id === id);
         return sum + (m ? mcqQuestionCount(m) : 0);
       }, 0);
     }
@@ -84,11 +87,28 @@ export default function DailyChallengeSheet({ onClose, onCreated }) {
     return pool.subjects.find((s) => s.subject === subject)?.count || 0;
   }, [pool, subject, mixing, picked, materials]);
 
+  const [matQuery, setMatQuery] = useState("");
+
   const toggleMaterial = (r) => {
-    const id = mcqVariant(r)?.id;
+    // Pick the DOCUMENT id, not the variant id — the server resolves every
+    // question variant derived from it (generated set + quiz deck), so a pick
+    // means "questions from this material", however they're stored.
+    const id = r.id;
     if (!id) return;
     setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   };
+
+  const visibleMaterials = useMemo(() => {
+    if (!materials) return [];
+    const q = matQuery.trim().toLowerCase();
+    const list = q
+      ? materials.filter((r) =>
+          r.title?.toLowerCase().includes(q) ||
+          r.subject?.toLowerCase().includes(q) ||
+          r.folder?.name?.toLowerCase().includes(q))
+      : materials;
+    return list.slice(0, 60);
+  }, [materials, matQuery]);
 
   const min = pool?.min ?? 5;
   const tooFew = !!pool && available < min;
@@ -176,20 +196,30 @@ export default function DailyChallengeSheet({ onClose, onCreated }) {
                         Mix everything
                       </button>
                     </div>
+                    {materials.length > 5 && (
+                      <input
+                        className="dc-mat-search"
+                        placeholder="Search your materials…"
+                        value={matQuery}
+                        onChange={(e) => setMatQuery(e.target.value)}
+                      />
+                    )}
                     <div className="dc-materials">
-                      {materials.slice(0, 12).map((r) => {
-                        const id = mcqVariant(r)?.id;
-                        const on = picked.includes(id);
+                      {visibleMaterials.map((r) => {
+                        const on = picked.includes(r.id);
                         return (
                           <button key={r.id} type="button" className={`dc-mat${on ? " on" : ""}`} onClick={() => toggleMaterial(r)}>
                             <span className="dc-mat-check">{on ? <Check size={13} strokeWidth={3} /> : null}</span>
                             <span className="dc-mat-t">
                               <b>{r.title}</b>
-                              <small>{[r.subject, `${mcqQuestionCount(r)} questions`].filter(Boolean).join(" · ")}</small>
+                              <small>{[r.folder?.name, r.subject, `${mcqQuestionCount(r)} questions`].filter(Boolean).join(" · ")}</small>
                             </span>
                           </button>
                         );
                       })}
+                      {visibleMaterials.length === 0 && (
+                        <div className="dc-hint">Nothing matches "{matQuery}".</div>
+                      )}
                     </div>
                     {!mixing && (
                       <div className="dc-hint">
