@@ -12,12 +12,12 @@ import "./arena.css";
  * The opponent gets a push and 10 minutes to take the seat; both players
  * then answer the same questions live, head to head.
  */
-export default function ArenaDuelSheet({ onClose }) {
+export default function ArenaDuelSheet({ onClose, initialOpponent = null }) {
   const navigate = useNavigate();
 
   const [q, setQ] = useState("");
   const [peers, setPeers] = useState(null);
-  const [opponent, setOpponent] = useState(null);
+  const [opponent, setOpponent] = useState(initialOpponent);
   const [material, setMaterial] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);

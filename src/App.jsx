@@ -649,6 +649,19 @@ function App() {
     return () => window.removeEventListener("sc-open-feed", consume);
   }, []);
 
+  // "Challenge" from the leaderboard profile sheet: stash the opponent for
+  // ArenaHub to consume, then switch to the arena tab.
+  useEffect(() => {
+    const consume = (e) => {
+      const opp = e?.detail?.opponent;
+      if (!opp) return;
+      window.__sc_pending_duel = opp;
+      setTab("arena");
+    };
+    window.addEventListener("sc-open-duel", consume);
+    return () => window.removeEventListener("sc-open-duel", consume);
+  }, []);
+
   // Listen for "Start Studying" from embedded roadmap in Research Hub folders
   useEffect(() => {
     const handleOpenStudy = (e) => {

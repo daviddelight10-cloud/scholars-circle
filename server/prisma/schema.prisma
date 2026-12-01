@@ -180,6 +180,7 @@ model User {
   notificationPrefs NotificationPreference?
 
   league           UserLeague?
+  xpEvents         XpEvent[]
   userBadges       UserBadge[]
   duelsStarted     ChallengeDuel[] @relation("DuelChallenger")
   duelsReceived    ChallengeDuel[] @relation("DuelChallenged")
@@ -1282,9 +1283,27 @@ model UserLeague {
   tier      String   @default("bronze")   // bronze | silver | gold | platinum | diamond
   weeklyXP  Int      @default(0)          // XP earned in current week window
   weekStart DateTime @default(now())      // Monday of current week
+  cohort    Int?                          // shard within tier for the week — small-race leaderboard scope
   promoted  Boolean  @default(false)      // promoted this week?
   demoted   Boolean  @default(false)      // demoted this week?
   updatedAt DateTime @updatedAt
+}
+
+// Universal XP ledger — one row per XP award, every source (quiz, duel,
+// live, page tutor, session, pact). Written inside addLeagueXP, the single
+// funnel all XP flows through. Powers daily/monthly leaderboard periods and
+// per-day trend math; userLeague.weeklyXP stays the fast current-week cache.
+model XpEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  xp        Int
+  source    String   @default("xp")
+  dedupeKey String?  @unique
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }
 
 // Weekly classroom challenge

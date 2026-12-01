@@ -148,10 +148,79 @@ export async function addLeagueXP(userId, xpGained, { source = "xp", dedupeKey =
     where: { userId },
     data: { weeklyXP: { increment: xpGained } },
   });
+  // Universal XP ledger — powers daily/monthly leaderboard periods and
+  // positions-climbed-today trend math. Best-effort, deduped by dedupeKey.
+  if (Number.isInteger(xpGained) && xpGained > 0) {
+    prisma.xpEvent.createMany({
+      data: [{ userId, xp: xpGained, source, dedupeKey }],
+      skipDuplicates: true,
+    }).catch((e) => console.warn("[xp-event] record failed:", e?.message));
+  }
   // Fan the same XP out to the user's study groups — group XP is the fuel
   // for the weekly groups leaderboard. Idempotent when dedupeKey is given.
   recordGroupXp(userId, xpGained, { source, dedupeKey }).catch((e) =>
     console.warn("[group-xp] record failed:", e?.message)
   );
+  notifyOvertaken(userId, league, xpGained).catch((e) =>
+    console.warn("[overtake] notify failed:", e?.message)
+  );
   return league;
+}
+
+// "Amina just passed you" — the most effective competitive retention nudge.
+// Detects cohort-mates the earner strictly passed with this award and pushes
+// them, once per passer/passed pair per week (durable dedupe via notice tag).
+// Noise control: only victims in the cohort's top 10, at most 3 per award.
+async function notifyOvertaken(passerId, leagueRow, xpGained) {
+  try {
+    if (!leagueRow || leagueRow.cohort == null || !Number.isInteger(xpGained) || xpGained <= 0) return;
+    const newXP = leagueRow.weeklyXP;
+    const oldXP = newXP - xpGained;
+    const mates = await prisma.userLeague.findMany({
+      where: {
+        tier: leagueRow.tier,
+        cohort: leagueRow.cohort,
+        weekStart: leagueRow.weekStart,
+        userId: { not: passerId },
+      },
+      select: { userId: true, weeklyXP: true },
+    });
+    if (!mates.length) return;
+    // Strictly passed: ahead of the earner before, behind now.
+    const victims = mates
+      .filter((m) => m.weeklyXP > oldXP && m.weeklyXP < newXP)
+      .sort((a, b) => b.weeklyXP - a.weeklyXP);
+    if (!victims.length) return;
+
+    // Cohort rank ladder (earner included) — only victims in the top 10 care.
+    const ladder = [...mates, { userId: passerId, weeklyXP: newXP }].sort((a, b) => b.weeklyXP - a.weeklyXP);
+    const rankOf = new Map(ladder.map((m, i) => [m.userId, i + 1]));
+    const eligible = victims.filter((v) => (rankOf.get(v.userId) || 99) <= 10).slice(0, 3);
+    if (!eligible.length) return;
+
+    const passer = await prisma.user.findUnique({
+      where: { id: passerId },
+      select: { fullName: true, username: true },
+    });
+    const passerName = passer?.fullName || passer?.username || "A rival";
+    const weekKey = new Date(leagueRow.weekStart).toISOString().slice(0, 10);
+    const { sendPushToUser } = await import("./pushSender.js");
+
+    for (const v of eligible) {
+      const tag = `overtake:${weekKey}:${passerId}:${v.userId}`;
+      // Durable dedupe — a notice with this tag already existing means the
+      // pair was notified this week, read or not.
+      const existing = await prisma.arenaNotice.findFirst({ where: { userId: v.userId, tag } });
+      if (existing) continue;
+      const theirRank = rankOf.get(v.userId);
+      await sendPushToUser(v.userId, {
+        title: `${passerName} just passed you ⚔️`,
+        body: `You're now #${theirRank} in your circle this week — reclaim it`,
+        tag,
+        data: { tab: "analytics" },
+      }, { category: "social", inbox: true });
+    }
+  } catch (e) {
+    console.warn("[overtake] detection failed:", e?.message);
+  }
 }

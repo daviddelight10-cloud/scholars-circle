@@ -39,6 +39,24 @@ export default function ArenaHub({ token, subjects, onBack, onOpenTab, me }) {
   const [summary, setSummary] = useState(null);
   const [err, setErr] = useState("");
   const [sheet, setSheet] = useState(null); // "daily" | "live" | "duel"
+  const [duelOpponent, setDuelOpponent] = useState(null);
+
+  // Cross-feature deep link: "Challenge" from the leaderboard (or anywhere
+  // else) lands here with a pre-picked rival. Mirrors the sc-open-feed
+  // pattern — App stores the pending opponent and switches the tab, we
+  // consume it once mounted.
+  useEffect(() => {
+    const consume = (e) => {
+      const opp = e?.detail?.opponent || window.__sc_pending_duel;
+      if (!opp) return;
+      window.__sc_pending_duel = null;
+      setDuelOpponent(opp);
+      setSheet("duel");
+    };
+    consume();
+    window.addEventListener("sc-open-duel", consume);
+    return () => window.removeEventListener("sc-open-duel", consume);
+  }, []);
 
   const load = useCallback(() => {
     getArenaSummary(token).then(setSummary).catch((e) => setErr(e.message));
@@ -280,7 +298,11 @@ export default function ArenaHub({ token, subjects, onBack, onOpenTab, me }) {
         />
       )}
       {sheet === "duel" && (
-        <ArenaDuelSheet onClose={() => { setSheet(null); load(); }} />
+        <ArenaDuelSheet
+          key={duelOpponent?.id || "plain"}
+          initialOpponent={duelOpponent}
+          onClose={() => { setSheet(null); setDuelOpponent(null); load(); }}
+        />
       )}
     </div>
   );

@@ -140,12 +140,12 @@ export function ShopSheet({ open, onClose, save, onBuyFreeze, onBuyItem, invento
 
 /* ── Leaderboard ── */
 export function BoardSheet({ open, onClose, entries, userName, myIdx = -1, onInvite, onViewAll }) {
-  const ranked = [...(entries || [])].sort((a, b) => (b.totalXP || b.xp || 0) - (a.totalXP || a.xp || 0)).slice(0, 5);
-  const meEntry = myIdx >= 5 ? entries?.find((e) => e.username === userName) : null;
+  const ranked = [...(entries || [])].sort((a, b) => (b.xp || 0) - (a.xp || 0)).slice(0, 5);
+  const meEntry = myIdx >= 5 ? entries?.find((e) => e.isMe || e.username === userName) : null;
   return (
     <Sheet open={open} onClose={onClose}>
-      <SheetHead title="Circle leaderboard" onClose={onClose} right={<span className="hm-lb-reset">All-time</span>} />
-      <p className="hm-sh-sub">Lifetime XP across practice, reviews and cases.</p>
+      <SheetHead title="Circle leaderboard" onClose={onClose} right={<span className="hm-lb-reset">This week</span>} />
+      <p className="hm-sh-sub">Your weekly circle race — everyone starts at zero on Monday.</p>
       <div style={{ marginTop: 10 }}>
         {ranked.length === 0 && (
           <p style={{ fontSize: 12, color: "var(--hm-faint)", textAlign: "center", padding: "16px 0" }}>
@@ -153,8 +153,8 @@ export function BoardSheet({ open, onClose, entries, userName, myIdx = -1, onInv
           </p>
         )}
         {ranked.map((e, i) => {
-          const isMe = e.username === userName;
-          const name = isMe ? "You" : e.username;
+          const isMe = e.isMe || e.username === userName;
+          const name = isMe ? "You" : (e.fullName || e.username);
           return (
             <div key={e.userId || e.username || i} className={`hm-lb-row${isMe ? " me" : ""}`}>
               <span className="hm-lb-rank">{i + 1}</span>
@@ -165,7 +165,7 @@ export function BoardSheet({ open, onClose, entries, userName, myIdx = -1, onInv
                   <span><HIcon name="flame" size={9} color="#FF8A3D" />{e.streak}d streak</span>
                 )}
               </div>
-              <span className="hm-lb-xp">{(e.totalXP || e.xp || 0).toLocaleString()} XP</span>
+              <span className="hm-lb-xp">{(e.xp || 0).toLocaleString()} XP</span>
             </div>
           );
         })}
@@ -174,7 +174,7 @@ export function BoardSheet({ open, onClose, entries, userName, myIdx = -1, onInv
             <span className="hm-lb-rank">{myIdx + 1}</span>
             <AvatarMark avatar={meEntry.avatar} name="You" size={32} className="hm-lb-av" style={meEntry.avatar ? {} : { background: avColor("You") }} />
             <div className="hm-lb-name"><h4>You</h4></div>
-            <span className="hm-lb-xp">{(meEntry.totalXP || meEntry.xp || 0).toLocaleString()} XP</span>
+            <span className="hm-lb-xp">{(meEntry.xp || 0).toLocaleString()} XP</span>
           </div>
         )}
       </div>

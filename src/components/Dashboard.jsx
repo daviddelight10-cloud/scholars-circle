@@ -21,7 +21,6 @@ import AvatarMark from "./AvatarMark.jsx";
 import { useStreakMoment } from "../hooks/useStreakMoment.js";
 import { useUI } from "../contexts/UIContext.jsx";
 import { API_BASE } from "../lib/constants";
-import { getMyLeague, getLeagueStandings } from "../lib/gamificationApi.js";
 import "../home.css";
 
 // Weekly-league tier meta — server tiers.js owns the order/thresholds.
@@ -208,35 +207,29 @@ export default function Dashboard({
     try { return JSON.parse(localStorage.getItem("sc_mcq_progress") || "null")?.data || {}; } catch { return {}; }
   });
 
+  // The weekly cohort race — one endpoint feeds both the home circle card
+  // and the board sheet. Entries carry xp = weekly league XP; data.league
+  // carries the requester's tier/promotion state, data.me the pinned row.
   const fetchBoard = useCallback(async () => {
     try {
-      const lbRes = await fetch(`${API_BASE}/users/leaderboard`, { headers: getAuthHeaders() });
+      const lbRes = await fetch(`${API_BASE}/users/leaderboard?period=weekly`, { headers: getAuthHeaders() });
       if (lbRes.ok) {
         const data = await lbRes.json();
         const entries = data.entries || data;
         setLeaderboard(Array.isArray(entries) ? entries : []);
+        if (data.league?.tier) {
+          setLeagueInfo({
+            mine: { tier: data.league.tier, promoted: data.league.promoted, demoted: data.league.demoted },
+            entries: Array.isArray(entries) ? entries : [],
+            zones: data.zones || null,
+          });
+        }
       }
     } catch {}
   }, []);
 
   useEffect(() => { fetchBoard(); }, [fetchBoard]);
   useEffect(() => { if (openSheet === "board") fetchBoard(); }, [openSheet, fetchBoard]);
-
-  // Weekly league — the home study-circle surface. Silent fallback to the
-  // all-time board when unavailable (guests, network).
-  useEffect(() => {
-    try {
-      const token = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}").authToken;
-      if (!token) return;
-      getMyLeague(token)
-        .then((mine) => {
-          if (!mine?.tier) return null;
-          return getLeagueStandings(token, mine.tier)
-            .then((rows) => setLeagueInfo({ mine, rows: Array.isArray(rows) ? rows : [] }));
-        })
-        .catch(() => {});
-    } catch {}
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -515,32 +508,33 @@ export default function Dashboard({
 
   const quests = useMemo(() => activeQuests(), [save]);
   const myRank = useMemo(() => {
-    const ranked = [...leaderboard].sort((a, b) => (b.totalXP || b.xp || 0) - (a.totalXP || a.xp || 0));
+    // Entries arrive ranked by the server already; xp is the period XP
+    // (weekly league race), so sort and display on it — never lifetime XP.
+    const ranked = [...leaderboard].sort((a, b) => (b.xp || 0) - (a.xp || 0));
     const me = userName || authUser?.username;
-    const idx = ranked.findIndex((e) => e.username === me);
+    const idx = ranked.findIndex((e) => e.isMe || e.username === me);
     return { ranked, idx };
   }, [leaderboard, userName, authUser]);
 
   const circleRows = useMemo(() => {
     const me = userName || authUser?.username;
-    return myRank.ranked.map((e, i) => ({ ...e, rank: i + 1, xp: e.totalXP || e.xp || 0, me: !!me && e.username === me }));
+    return myRank.ranked.map((e, i) => ({ ...e, rank: i + 1, xp: e.xp || 0, me: !!e.isMe || (!!me && e.username === me) }));
   }, [myRank, userName, authUser]);
   const circleMax = circleRows[0]?.xp || 0;
   // Weekly league rows — same shape as circleRows but ranked on weeklyXP.
   // The user row always stays visible even outside the top cut.
   const leagueRows = useMemo(() => {
-    if (!leagueInfo?.rows?.length) return null;
-    const me = userName || authUser?.username;
-    const rows = leagueInfo.rows.map((r, i) => ({
-      userId: r.userId, username: r.user?.username || "scholar",
-      rank: i + 1, xp: r.weeklyXP || 0,
-      me: !!me && (r.user?.username === me || r.userId === authUser?.id),
+    if (!leagueInfo?.entries?.length) return null;
+    const rows = leagueInfo.entries.map((e, i) => ({
+      userId: e.userId, username: e.fullName || e.username || "scholar",
+      rank: i + 1, xp: e.xp || 0,
+      me: !!e.isMe, avatar: e.avatar,
     }));
     const mine = rows.find((r) => r.me);
     const top = rows.slice(0, 5);
     const shown = mine && !top.includes(mine) ? [...top.slice(0, 4), mine] : top;
     return { rows, shown, mine, max: rows[0]?.xp || 0 };
-  }, [leagueInfo, userName, authUser]);
+  }, [leagueInfo]);
   // Collapsed: top 5, but your own row always stays visible.
   const circleShown = useMemo(() => {
     if (circleAll) return circleRows.slice(0, 25);
@@ -842,7 +836,7 @@ export default function Dashboard({
                     {leagueRows.mine && <span>You: #{leagueRows.mine.rank}</span>}
                   </div>
                   <div className="hm-cs-sub">
-                    {leagueDaysLeft()} day{leagueDaysLeft() === 1 ? "" : "s"} left · top 5 promote, bottom 5 drop
+                    {leagueDaysLeft()} day{leagueDaysLeft() === 1 ? "" : "s"} left · top {leagueInfo.zones?.promote || 5} promote, bottom {leagueInfo.zones?.demote || 5} drop
                     {leagueInfo.mine.promoted ? " · 🏆 promoted this week" : leagueInfo.mine.demoted ? " · demoted this week" : ""}
                   </div>
                   {leagueRows.shown.map((r) => (
@@ -886,7 +880,7 @@ export default function Dashboard({
               ) : (
                 <div className="hm-circ-empty">
                   <h4>No leaderboard data yet</h4>
-                  <p>Invite friends and race on all-time XP.</p>
+                  <p>Earn XP this week to claim the top spot.</p>
                   <button className="hm-invite" onClick={handleInvite}><HIcon name="users" size={13} />Invite friends</button>
                 </div>
               )}

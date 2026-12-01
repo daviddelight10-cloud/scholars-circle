@@ -24,9 +24,11 @@ export function Leaderboard({ token }) {
   const [board, setBoard] = useState([]);
   const [loading, setLoading] = useState(true);
   const [initialLoadDone, setInitialLoadDone] = useState(false);
-  const [period, setPeriod] = useState("weekly"); // weekly | all
+  const [period, setPeriod] = useState("weekly"); // daily | weekly | monthly | all
   const [friendsOnly, setFriendsOnly] = useState(false);
   const [leagueInfo, setLeagueInfo] = useState(null);
+  const [zones, setZones] = useState(null); // { promote, demote } — weekly league race only
+  const [meEntry, setMeEntry] = useState(null); // server's pinned-row payload
   const [selectedUser, setSelectedUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -49,6 +51,8 @@ export function Leaderboard({ token }) {
         setTotalCount(data.total || entries.length);
         setHasMore(!!data.hasMore);
         if (data.league) setLeagueInfo(data.league);
+        setZones(data.zones || null);
+        if (data.me) setMeEntry(data.me);
       })
       .catch(() => {})
       .finally(() => { setLoading(false); setInitialLoadDone(true); });
@@ -66,14 +70,18 @@ export function Leaderboard({ token }) {
   const changePeriod = (p) => { setPeriod(p); setPage(1); };
   const toggleFriendsOnly = () => { setFriendsOnly((v) => !v); setPage(1); };
 
-  // Countdown to next Monday (league reset)
+  // Countdown to the Monday reset — anchored to Lagos midnight like the
+  // server's league job (Africa/Lagos is UTC+1 year-round, no DST), so the
+  // timer hits zero exactly when tiers actually reset.
   useEffect(() => {
     const tick = () => {
-      const now = new Date();
-      const monday = new Date(now);
-      monday.setDate(now.getDate() + (now.getDay() === 0 ? 1 : 8 - now.getDay()));
-      monday.setHours(0, 0, 0, 0);
-      const ms = monday - now;
+      const lagosNow = new Date(Date.now() + 3600000); // shift into Lagos wall-time
+      const day = lagosNow.getUTCDay();
+      const diff = day === 0 ? 1 : 8 - day; // days until Monday
+      const mondayLagosMidnightUtc = Date.UTC(
+        lagosNow.getUTCFullYear(), lagosNow.getUTCMonth(), lagosNow.getUTCDate() + diff
+      ) - 3600000; // back out of Lagos wall-time into UTC
+      const ms = mondayLagosMidnightUtc - Date.now();
       if (ms <= 0) return setCountdown("soon");
       const d = Math.floor(ms / 86400000);
       const h = Math.floor((ms % 86400000) / 3600000);
@@ -127,11 +135,22 @@ export function Leaderboard({ token }) {
   };
 
   const me = board.find((e) => e.isMe);
-  const myRank = me ? board.indexOf(me) + 1 : null;
+  // Server-computed rank works even when you're beyond the loaded page;
+  // the board position is only a fallback.
+  const myRank = meEntry?.rank || (me ? board.indexOf(me) + 1 : null);
   const tier = TIER_META[leagueInfo?.tier] || TIER_META.bronze;
   const top3 = board.slice(0, 3);
   const rest = board.slice(3);
-  const showTrend = period === "weekly";
+  // Trend is positions climbed since midnight — meaningful on every window
+  // except "Day", where it's trivially zero.
+  const showTrend = period !== "daily";
+  const zoneOf = (rank) => {
+    if (!zones || friendsOnly || period !== "weekly") return null;
+    if (totalCount <= zones.promote + zones.demote) return null;
+    if (rank <= zones.promote) return "promote";
+    if (rank > totalCount - zones.demote) return "demote";
+    return null;
+  };
 
   const openProfile = (e) => { if (!e.isMe) setSelectedUser(e); };
 
@@ -171,7 +190,7 @@ export function Leaderboard({ token }) {
       {/* Scope: period segment + friends toggle */}
       <div className="lb-scope">
         <div className="lb-seg">
-          {[["weekly", "This week"], ["all", "All-time"]].map(([id, label]) => (
+          {[["daily", "Day"], ["weekly", "Week"], ["monthly", "Month"], ["all", "All-time"]].map(([id, label]) => (
             <button
               key={id}
               className={`lb-seg-btn${period === id ? " on" : ""}`}
@@ -188,6 +207,14 @@ export function Leaderboard({ token }) {
           👥 Friends
         </button>
       </div>
+
+      {/* Zone legend — the stakes of the weekly race, visible at a glance */}
+      {zones && !friendsOnly && totalCount > zones.promote + zones.demote && (
+        <div className="lb-zones-legend">
+          <span className="lb-zl up">▲ top {zones.promote} promote</span>
+          <span className="lb-zl down">▼ bottom {zones.demote} demote</span>
+        </div>
+      )}
 
       {leagueInfo && period === "weekly" && (leagueInfo.promoted || leagueInfo.demoted) && (
         <div className={`lb-league-note ${leagueInfo.promoted ? "up" : "down"}`}>
@@ -228,10 +255,11 @@ export function Leaderboard({ token }) {
         <div className="lb-list">
           {rest.map((e, i) => {
             const rank = i + 4;
+            const z = zoneOf(rank);
             return (
               <button
                 key={e.userId || e.username}
-                className={`lb-row${e.isMe ? " me" : ""}`}
+                className={`lb-row${e.isMe ? " me" : ""}${z ? ` z-${z}` : ""}`}
                 onClick={() => openProfile(e)}
               >
                 <span className="lb-rank">{rank}</span>
@@ -240,7 +268,9 @@ export function Leaderboard({ token }) {
                   <span className="lb-nm">{e.premium && <span className="prem-star" title="Premium">⭐</span>}{e.isMe ? "You" : (e.fullName || e.username)}</span>
                   <span className="lb-meta">
                     {e.streak > 0 && <>🔥 {e.streak}d</>}
-                    {e.streak > 0 && " · "}
+                    {e.streak > 0 && e.duelWins > 0 && " · "}
+                    {e.duelWins > 0 && <span title={`${e.duelWins} duel win${e.duelWins === 1 ? "" : "s"} this week`}>⚔️ {e.duelWins}</span>}
+                    {(e.streak > 0 || e.duelWins > 0) && " · "}
                     <LvlChip xp={e.totalXP} />
                   </span>
                 </span>
@@ -265,6 +295,29 @@ export function Leaderboard({ token }) {
         </button>
       )}
 
+      {/* Pinned self row — visible whenever you're not on the loaded page,
+          with a live target: the XP gap to the rank above you. */}
+      {meEntry && !board.some((e) => e.isMe) && (
+        <div className="lb-pin">
+          <span className="lb-rank">{meEntry.rank}</span>
+          <Avatar user={meEntry} size={34} premium={meEntry.premium} />
+          <span className="lb-name">
+            <span className="lb-nm">You</span>
+            <span className="lb-pin-sub">
+              {meEntry.rank === 1
+                ? "You're leading — defend it"
+                : meEntry.gapToNext > 0
+                  ? `${meEntry.gapToNext} XP behind #${meEntry.rank - 1}`
+                  : "Tied with the rank above"}
+            </span>
+          </span>
+          <span className="lb-xp">
+            {meEntry.dailyXP > 0 && <em className="lb-today">+{meEntry.dailyXP}</em>}
+            {(meEntry.xp || 0).toLocaleString()}
+          </span>
+        </div>
+      )}
+
       {!token && <p className="muted" style={{ marginTop: 12, textAlign: "center" }}>Connect to the backend to see real rankings.</p>}
 
       {/* Profile sheet */}
@@ -287,13 +340,37 @@ export function Leaderboard({ token }) {
                     </span>
                   </div>
                   {selectedUser.userId && !selectedUser.isMe && token && (
-                    <button
-                      className={`lb-follow${isFollowing ? " on" : ""}`}
-                      onClick={toggleFollow}
-                      disabled={followBusy}
-                    >
-                      {followBusy ? "…" : isFollowing ? "Following" : "Follow"}
-                    </button>
+                    <div className="lb-sheet-cta">
+                      <button
+                        className="lb-challenge"
+                        title="Challenge to a live duel"
+                        onClick={() => {
+                          const u = selectedUser;
+                          window.dispatchEvent(new CustomEvent("sc-open-duel", {
+                            detail: {
+                              opponent: {
+                                id: u.userId,
+                                name: u.fullName || u.username,
+                                username: u.username,
+                                avatar: u.avatar,
+                                xp: u.totalXP,
+                                streak: u.streak,
+                              },
+                            },
+                          }));
+                          setSelectedUser(null);
+                        }}
+                      >
+                        ⚔️ Duel
+                      </button>
+                      <button
+                        className={`lb-follow${isFollowing ? " on" : ""}`}
+                        onClick={toggleFollow}
+                        disabled={followBusy}
+                      >
+                        {followBusy ? "…" : isFollowing ? "Following" : "Follow"}
+                      </button>
+                    </div>
                   )}
                 </div>
 

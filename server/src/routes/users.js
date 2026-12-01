@@ -1,56 +1,84 @@
 import express from "express";
 import { prisma } from "../db.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import { ensureLeagueAssignments } from "../lib/leagueJob.js";
+import { ensureLeagueAssignments, zoneSize } from "../lib/leagueJob.js";
 import { getWeekStart } from "../lib/tiers.js";
 
 const router = express.Router();
 
-// Leaderboard aggregates are expensive to compute per-request (XP sums per
-// user over the period + rank order). Cache the ranked user-id list and XP
-// maps for 45s — clients already poll every 30s, so identical work otherwise
-// runs twice per user per minute at 10x traffic.
+// Leaderboard aggregates are cached for 45s — clients poll every 30s, so
+// identical work otherwise runs twice per user per minute at 10x traffic.
 const LB_CACHE_TTL_MS = 45 * 1000;
 const lbCache = new Map();
 
-async function sumXpByUser(userIds, gte, lt) {
+// XP sums per user from the universal ledger — every XP source funnels
+// through addLeagueXP, so XpEvent covers quizzes, duels, live rooms, page
+// tutor, sessions and pacts alike (unlike quizAttempt, which is quiz-only).
+async function sumXpEvents(userIds, gte, lt) {
   if (!userIds.length) return new Map();
-  const rows = await prisma.quizAttempt.groupBy({
+  const rows = await prisma.xpEvent.groupBy({
     by: ["userId"],
     where: { userId: { in: userIds }, createdAt: lt ? { gte, lt } : { gte } },
-    _sum: { xpAwarded: true },
+    _sum: { xp: true },
   });
-  return new Map(rows.map((r) => [r.userId, r._sum.xpAwarded || 0]));
+  return new Map(rows.map((r) => [r.userId, r._sum.xp || 0]));
 }
 
-// Returns { order, xpMap, prevMap, dailyMap, prevRanks, dailyRanks } — userIds
-// sorted by period XP desc, plus per-user maps for the response fields.
-async function boardAggregates(cacheKey, { userIds, period, startDate, prevStartDate, todayStart }) {
+// Returns { order, xpMap, dailyMap, trendMap } — userIds sorted by period XP
+// desc. `order`/`xpMap` semantics depend on period; trend is positions
+// climbed since midnight (weekly view only — computed by the caller path).
+async function boardAggregates(cacheKey, { userIds, period, weekStart, todayStart, leagueRows }) {
   const hit = lbCache.get(cacheKey);
   if (hit && Date.now() - hit.ts < LB_CACHE_TTL_MS) return hit.data;
   if (lbCache.size > 200) lbCache.clear();
 
-  const [xpMap, prevMap, dailyMap] = await Promise.all([
-    period === "all"
-      ? prisma.userProgress
-          .findMany({ where: { userId: { in: userIds } }, select: { userId: true, xp: true } })
-          .then((rows) => new Map(rows.map((r) => [r.userId, r.xp || 0])))
-      : sumXpByUser(userIds, startDate),
-    startDate && prevStartDate ? sumXpByUser(userIds, prevStartDate, startDate) : Promise.resolve(new Map()),
-    sumXpByUser(userIds, todayStart),
-  ]);
+  let xpMap;
+  if (period === "all") {
+    const rows = await prisma.userProgress.findMany({
+      where: { userId: { in: userIds } },
+      select: { userId: true, xp: true },
+    });
+    xpMap = new Map(rows.map((r) => [r.userId, r.xp || 0]));
+  } else if (period === "weekly") {
+    // The weekly race IS the league race — userLeague.weeklyXP is the same
+    // counter the Monday promotion job reads, so the visible board can never
+    // diverge from what actually promotes/demotes. Only current-week rows
+    // count; a stale row means the reset job hasn't reached that user yet.
+    xpMap = new Map();
+    for (const row of leagueRows || []) {
+      if (new Date(row.weekStart) >= weekStart) xpMap.set(row.userId, row.weeklyXP || 0);
+    }
+    for (const id of userIds) if (!xpMap.has(id)) xpMap.set(id, 0);
+  } else {
+    // daily / monthly — rolling windows over the universal XP ledger.
+    xpMap = await sumXpEvents(userIds, period === "daily" ? todayStart : startOfMonthWindow());
+  }
 
-  const order = [...userIds].sort((a, b) => (xpMap.get(b) || 0) - (xpMap.get(a) || 0));
+  // Today's XP across all sources — powers the "+x" delta chip and trend.
+  const dailyMap = period === "daily" ? xpMap : await sumXpEvents(userIds, todayStart);
 
-  // Rank by previous-period XP → trend (positive = climbed places)
-  const prevOrder = [...userIds].sort((a, b) => (prevMap.get(b) || 0) - (prevMap.get(a) || 0));
-  const prevRanks = new Map(prevOrder.map((id, i) => [id, i + 1]));
-  const dailyOrder = [...userIds].sort((a, b) => (dailyMap.get(b) || 0) - (dailyMap.get(a) || 0));
-  const dailyRanks = new Map(dailyOrder.map((id, i) => [id, i + 1]));
+  const order = [...userIds].sort((a, b) => (xpMap.get(b) || 0) - (xpMap.get(a) || 0) || (a < b ? -1 : 1));
 
-  const data = { order, xpMap, prevMap, dailyMap, prevRanks, dailyRanks };
+  // Trend: positions climbed since midnight — rank on (period XP minus
+  // today's XP) vs current rank. Meaningful on every period, free to compute.
+  const trendMap = new Map();
+  if (period !== "daily") {
+    const startOfDay = new Map(userIds.map((id) => [id, Math.max(0, (xpMap.get(id) || 0) - (dailyMap.get(id) || 0))]));
+    const sodOrder = [...userIds].sort((a, b) => (startOfDay.get(b) || 0) - (startOfDay.get(a) || 0) || (a < b ? -1 : 1));
+    const sodRanks = new Map(sodOrder.map((id, i) => [id, i + 1]));
+    const nowRanks = new Map(order.map((id, i) => [id, i + 1]));
+    for (const id of userIds) trendMap.set(id, (sodRanks.get(id) || 0) - (nowRanks.get(id) || 0));
+  }
+
+  const data = { order, xpMap, dailyMap, trendMap };
   lbCache.set(cacheKey, { ts: Date.now(), data });
   return data;
+}
+
+function startOfMonthWindow() {
+  const d = new Date();
+  d.setMonth(d.getMonth() - 1);
+  return d;
 }
 
 // GET /api/users/me/department - Get current user's department and year level
@@ -80,75 +108,69 @@ router.get("/leaderboard", requireAuth, async (req, res) => {
   // Ensure current user has a league assignment for this week
   const weekStart = getWeekStart();
   let myLeague = await prisma.userLeague.findUnique({ where: { userId: req.user.sub } });
-  if (!myLeague || new Date(myLeague.weekStart) < weekStart) {
+  if (!myLeague || new Date(myLeague.weekStart) < weekStart || myLeague.cohort == null) {
     await ensureLeagueAssignments();
     myLeague = await prisma.userLeague.findUnique({ where: { userId: req.user.sub } });
   }
   const myTier = myLeague?.tier || "bronze";
+  const myCohort = myLeague?.cohort ?? null;
   const myPromoted = myLeague?.promoted || false;
   const myDemoted = myLeague?.demoted || false;
 
   const now = new Date();
   const todayStart = new Date(now);
   todayStart.setHours(0, 0, 0, 0);
-  let startDate;
-  let prevStartDate;
 
-  if (period === "daily") {
-    startDate = todayStart;
-    prevStartDate = new Date(todayStart);
-    prevStartDate.setDate(prevStartDate.getDate() - 1);
-  } else if (period === "weekly") {
-    startDate = new Date(now);
-    startDate.setDate(startDate.getDate() - 7);
-    prevStartDate = new Date(now);
-    prevStartDate.setDate(prevStartDate.getDate() - 14);
-  } else if (period === "monthly") {
-    startDate = new Date(now);
-    startDate.setMonth(startDate.getMonth() - 1);
-    prevStartDate = new Date(now);
-    prevStartDate.setMonth(prevStartDate.getMonth() - 2);
-  }
+  const isFriends = friends === "true";
 
-  // Scope to followed users, else the requester's league tier
+  // Scope: followed users + self, or the requester's weekly cohort — the
+  // small race (~28 scholars) instead of the anonymous tier-wide crowd.
+  // Null-cohort rows (legacy, pre-backfill) race as one implicit cohort.
   let scopeIds;
-  if (friends === "true") {
+  let leagueRows = [];
+  if (isFriends) {
     const followingIds = await prisma.userFollow.findMany({
       where: { followerId: req.user.sub },
       select: { followingId: true },
     });
     scopeIds = followingIds.map((f) => f.followingId);
     scopeIds.push(req.user.sub); // include self
-  } else {
-    const leagueUserIds = await prisma.userLeague.findMany({
-      where: { tier: myTier },
-      select: { userId: true },
+    leagueRows = await prisma.userLeague.findMany({
+      where: { userId: { in: scopeIds } },
+      select: { userId: true, weeklyXP: true, weekStart: true },
     });
-    scopeIds = leagueUserIds.map((l) => l.userId);
+  } else {
+    const cohortFilter = myCohort == null ? { tier: myTier } : { tier: myTier, cohort: myCohort };
+    leagueRows = await prisma.userLeague.findMany({
+      where: cohortFilter,
+      select: { userId: true, weeklyXP: true, weekStart: true },
+    });
+    scopeIds = leagueRows.map((l) => l.userId);
     if (!scopeIds.includes(req.user.sub)) scopeIds.push(req.user.sub);
   }
 
   const pageNum = Math.max(1, parseInt(page) || 1);
   const limitNum = Math.min(200, Math.max(1, parseInt(limit) || 50));
 
-  // Aggregates (cached): XP per user for the period/prev-period/today plus
-  // rank order — groupBy sums only, no per-attempt row loading.
-  const cacheKey = `${period}|${friends === "true" ? `f:${req.user.sub}` : `t:${myTier}`}`;
-  const { order, xpMap, dailyMap, prevRanks, dailyRanks } = await boardAggregates(cacheKey, {
+  // Aggregates (cached): XP per user for the period + today + rank order.
+  const cacheKey = `${period}|${isFriends ? `f:${req.user.sub}` : `t:${myTier}:${myCohort ?? "legacy"}:${weekStart.toISOString().slice(0, 10)}`}`;
+  const { order, xpMap, dailyMap, trendMap } = await boardAggregates(cacheKey, {
     userIds: scopeIds,
     period,
-    startDate,
-    prevStartDate,
+    weekStart,
     todayStart,
+    leagueRows,
   });
 
   const totalCount = order.length;
   const myRank = (order.indexOf(req.user.sub) + 1) || null;
   const pageIds = order.slice((pageNum - 1) * limitNum, pageNum * limitNum);
 
-  // Load full user fields for just the page being returned.
+  // The pinned "me" row needs the requester's entry even when they're not on
+  // the loaded page — load fields for page + self in one query.
+  const idsToLoad = pageIds.includes(req.user.sub) ? pageIds : [...pageIds, req.user.sub];
   const pageUsers = await prisma.user.findMany({
-    where: { id: { in: pageIds } },
+    where: { id: { in: idsToLoad } },
     select: {
       id: true,
       username: true,
@@ -163,7 +185,15 @@ router.get("/leaderboard", requireAuth, async (req, res) => {
   });
   const byId = new Map(pageUsers.map((u) => [u.id, u]));
 
-  const leaderboardWithDailyRank = pageIds.map((id) => {
+  // Duel wins this league week — row context that cross-promotes the arena.
+  const duelWinRows = await prisma.arenaDuel.groupBy({
+    by: ["winnerId"],
+    where: { winnerId: { in: idsToLoad }, status: "completed", completedAt: { gte: weekStart } },
+    _count: { winnerId: true },
+  }).catch(() => []);
+  const duelWins = new Map(duelWinRows.map((r) => [r.winnerId, r._count.winnerId]));
+
+  const toEntry = (id) => {
     const user = byId.get(id);
     if (!user) return null;
     const masteryObj = user.progress?.mastery || {};
@@ -171,7 +201,6 @@ router.get("/leaderboard", requireAuth, async (req, res) => {
     const avgMastery = masteryValues.length > 0
       ? masteryValues.reduce((a, b) => a + b, 0) / masteryValues.length
       : 0;
-    const currentRank = order.indexOf(id) + 1;
     return {
       username: user.username || user.fullName?.split(/\s+/)[0] || user.email?.split("@")[0] || "scholar",
       fullName: user.fullName || null,
@@ -185,24 +214,44 @@ router.get("/leaderboard", requireAuth, async (req, res) => {
       premium: ["TEACHER", "LECTURER", "ADMIN"].includes(String(user.role || "").toUpperCase())
         || (user.isActivated === true && (!user.activationExpiry || new Date(user.activationExpiry) > new Date())),
       avgMastery: Math.round(avgMastery),
-      trend: startDate && prevStartDate ? (prevRanks.get(id) || (totalCount + 1)) - currentRank : 0,
-      dailyRank: dailyRanks.get(id) || 0,
+      trend: trendMap.get(id) || 0,
+      duelWins: duelWins.get(id) || 0,
     };
-  }).filter(Boolean);
+  };
+
+  const entries = pageIds.map(toEntry).filter(Boolean);
+
+  // Pinned-row payload: the requester's own entry + the gap to the rank
+  // above them, so the client can always render "you" with a live target.
+  let me = null;
+  if (myRank) {
+    me = toEntry(req.user.sub);
+    if (me) {
+      me.rank = myRank;
+      const aheadId = myRank > 1 ? order[myRank - 2] : null;
+      me.gapToNext = aheadId ? Math.max(0, (xpMap.get(aheadId) || 0) - (xpMap.get(req.user.sub) || 0)) : 0;
+    }
+  }
+
+  // Promotion/demotion zones — only meaningful for the league cohort race.
+  const showZones = period === "weekly" && !isFriends;
+  const zone = showZones ? zoneSize(totalCount) : 0;
 
   res.json({
-    entries: leaderboardWithDailyRank,
+    entries,
     total: totalCount,
     myRank,
+    me,
     page: pageNum,
     limit: limitNum,
     hasMore: pageNum * limitNum < totalCount,
+    zones: showZones ? { promote: zone, demote: zone } : null,
     league: {
       tier: myTier,
       promoted: myPromoted,
       demoted: myDemoted,
       weekStart: myLeague?.weekStart || weekStart,
-      totalInLeague: friends === "true" ? totalCount : (await prisma.userLeague.count({ where: { tier: myTier } }).catch(() => totalCount)),
+      totalInLeague: totalCount,
     },
   });
   } catch (error) {

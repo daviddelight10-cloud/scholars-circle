@@ -17,6 +17,66 @@ function getSeasonWeek(date = new Date()) {
   return parseInt(`${year}${String(weekNum).padStart(2, "0")}`);
 }
 
+// Cohorts shard each tier into small weekly races (~28 scholars) — competing
+// against people you can see instead of an anonymous tier-wide crowd. Cohort
+// indexes are only meaningful combined with (tier, weekStart): every Monday
+// reset re-shuffles and re-chunks each tier from scratch.
+export const COHORT_SIZE = 28;
+
+// Promotion/demotion zone size scales with cohort size: 28+ scholars → 5,
+// small cohorts fewer, always at least 1. Shared by the reset job (which
+// applies it) and the leaderboard endpoint (which displays it).
+export function zoneSize(cohortCount) {
+  return Math.min(5, Math.max(1, Math.floor(cohortCount / 5)));
+}
+
+function shuffled(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// Re-shuffle one tier into even cohorts for the given week. Round-robin over
+// shuffled ids keeps shard sizes within 1 of each other.
+export async function assignCohorts(tier, weekStart) {
+  const rows = await prisma.userLeague.findMany({
+    where: { tier, weekStart },
+    select: { userId: true },
+  });
+  if (!rows.length) return;
+  const ids = shuffled(rows.map((r) => r.userId));
+  const shards = Math.max(1, Math.ceil(ids.length / COHORT_SIZE));
+  await Promise.all(
+    ids.map((userId, i) =>
+      prisma.userLeague.update({
+        where: { userId },
+        data: { cohort: i % shards },
+      }).catch(() => {})
+    )
+  );
+}
+
+// Pick a cohort for a user joining a tier mid-week: the smallest existing
+// shard, so late joiners rebalance rather than pile onto one cohort.
+async function pickJoinCohort(tier, weekStart) {
+  const rows = await prisma.userLeague.findMany({
+    where: { tier, weekStart, cohort: { not: null } },
+    select: { cohort: true },
+  });
+  if (!rows.length) return 0;
+  const counts = new Map();
+  for (const r of rows) counts.set(r.cohort, (counts.get(r.cohort) || 0) + 1);
+  let best = 0;
+  let bestN = Infinity;
+  for (const [cohort, n] of counts) {
+    if (n < bestN) { best = cohort; bestN = n; }
+  }
+  return best;
+}
+
 /**
  * Ensure every student has a UserLeague row for the current week.
  * Creates one based on current XP if missing.
@@ -33,20 +93,28 @@ export async function ensureLeagueAssignments() {
     },
   });
 
+  const tiersNeedingCohorts = new Set();
+
   for (const student of students) {
     if (student.league) {
       // Check if the existing league row is for this week
-      if (new Date(student.league.weekStart) >= weekStart) continue;
+      if (new Date(student.league.weekStart) >= weekStart) {
+        // Legacy rows predate cohorts — flag the tier for a one-off shuffle.
+        if (student.league.cohort == null) tiersNeedingCohorts.add(student.league.tier);
+        continue;
+      }
     }
 
     const currentXP = student.progress?.xp || student.totalXp || 0;
     const tier = student.league?.tier || getTierFromXP(currentXP);
+    const cohort = await pickJoinCohort(tier, weekStart);
 
     await prisma.userLeague.upsert({
       where: { userId: student.id },
       create: {
         userId: student.id,
         tier,
+        cohort,
         weeklyXP: 0,
         weekStart,
         promoted: false,
@@ -54,6 +122,7 @@ export async function ensureLeagueAssignments() {
       },
       update: {
         tier,
+        cohort,
         weeklyXP: 0,
         weekStart,
         promoted: false,
@@ -61,10 +130,18 @@ export async function ensureLeagueAssignments() {
       },
     });
   }
+
+  // Lazily backfill cohorts on legacy rows — runs once per tier after deploy.
+  for (const tier of tiersNeedingCohorts) {
+    await assignCohorts(tier, weekStart).catch((e) =>
+      console.warn(`[LeagueJob] cohort backfill failed for ${tier}:`, e?.message)
+    );
+  }
 }
 
 /**
- * Weekly league reset: promote top 5, demote bottom 5 in each league.
+ * Weekly league reset: within each cohort, promote the top zone and demote
+ * the bottom zone, then re-shuffle every tier into fresh cohorts.
  * Should run every Monday at 00:00.
  */
 export async function runWeeklyLeagueReset() {
@@ -83,7 +160,7 @@ export async function runWeeklyLeagueReset() {
     },
   });
 
-  // Group by current tier
+  // Group by current tier, then by cohort — promotion is a per-cohort race.
   const byTier = {};
   for (const s of students) {
     const tier = s.league?.tier || getTierFromXP(s.progress?.xp || s.totalXp || 0);
@@ -91,45 +168,66 @@ export async function runWeeklyLeagueReset() {
     byTier[tier].push(s);
   }
 
-  // Process each tier
+  // Pass 1: decide each user's new tier based on their finish inside their cohort.
+  const outcomes = []; // { userId, newTier, promoted, demoted }
   for (let i = 0; i < TIERS.length; i++) {
     const tier = TIERS[i];
     const users = byTier[tier] || [];
 
-    // Sort by weeklyXP descending (most XP gained this week first)
-    users.sort((a, b) => {
-      const aXP = a.league?.weeklyXP || 0;
-      const bXP = b.league?.weeklyXP || 0;
-      return bXP - aXP;
-    });
+    // Cohort key: null-cohort rows (legacy) race as one implicit cohort.
+    const byCohort = new Map();
+    for (const u of users) {
+      const key = u.league?.cohort == null ? -1 : u.league.cohort;
+      if (!byCohort.has(key)) byCohort.set(key, []);
+      byCohort.get(key).push(u);
+    }
 
-    const promoteCount = 5;
-    const demoteCount = 5;
-    const total = users.length;
+    for (const cohortUsers of byCohort.values()) {
+      cohortUsers.sort((a, b) => (b.league?.weeklyXP || 0) - (a.league?.weeklyXP || 0));
+      const total = cohortUsers.length;
+      const zone = zoneSize(total);
 
-    for (let j = 0; j < total; j++) {
-      const user = users[j];
-      const currentXP = user.progress?.xp || user.totalXp || 0;
-      let newTier = tier;
-      let promoted = false;
-      let demoted = false;
+      for (let j = 0; j < total; j++) {
+        const user = cohortUsers[j];
+        let newTier = tier;
+        let promoted = false;
+        let demoted = false;
 
-      // Promote top 5 (if not already in diamond)
-      if (j < promoteCount && i < TIERS.length - 1) {
-        newTier = TIERS[i + 1];
-        promoted = true;
+        // Promote the zone (if not already in diamond)
+        if (j < zone && i < TIERS.length - 1) {
+          newTier = TIERS[i + 1];
+          promoted = true;
+        }
+        // Demote the zone (if not already in bronze)
+        else if (j >= total - zone && i > 0) {
+          newTier = TIERS[i - 1];
+          demoted = true;
+        }
+
+        outcomes.push({ userId: user.id, newTier, promoted, demoted });
       }
-      // Demote bottom 5 (if not already in bronze)
-      else if (j >= total - demoteCount && i > 0) {
-        newTier = TIERS[i - 1];
-        demoted = true;
-      }
+    }
+  }
 
+  // Pass 2: group users by their NEW tier and shuffle into fresh cohorts.
+  const byNewTier = new Map();
+  for (const o of outcomes) {
+    if (!byNewTier.has(o.newTier)) byNewTier.set(o.newTier, []);
+    byNewTier.get(o.newTier).push(o);
+  }
+
+  for (const tierOutcomes of byNewTier.values()) {
+    const shuffledOutcomes = shuffled(tierOutcomes);
+    const shards = Math.max(1, Math.ceil(shuffledOutcomes.length / COHORT_SIZE));
+    for (let k = 0; k < shuffledOutcomes.length; k++) {
+      const { userId, newTier, promoted, demoted } = shuffledOutcomes[k];
+      const cohort = k % shards;
       await prisma.userLeague.upsert({
-        where: { userId: user.id },
+        where: { userId },
         create: {
-          userId: user.id,
+          userId,
           tier: newTier,
+          cohort,
           weeklyXP: 0,
           weekStart: newWeekStart,
           promoted,
@@ -137,6 +235,7 @@ export async function runWeeklyLeagueReset() {
         },
         update: {
           tier: newTier,
+          cohort,
           weeklyXP: 0,
           weekStart: newWeekStart,
           promoted,
@@ -145,7 +244,7 @@ export async function runWeeklyLeagueReset() {
       });
 
       if (promoted && newTier !== "bronze") {
-        awardBadge(user.id, `league_${newTier}`).catch((e) =>
+        awardBadge(userId, `league_${newTier}`).catch((e) =>
           console.warn("[LeagueJob] badge award failed:", e?.message)
         );
       }

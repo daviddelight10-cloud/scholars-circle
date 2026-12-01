@@ -1093,9 +1093,10 @@ html[data-theme="light"] .card:hover {
   background: var(--app-card); border: 1px solid var(--app-tint-med); border-radius: 999px; padding: 3px;
 }
 .lb-seg-btn {
-  flex: 1; padding: 7px 10px; border: none; border-radius: 999px; cursor: pointer;
-  background: none; color: var(--app-dim); font-size: 0.78rem; font-weight: 700;
+  flex: 1; padding: 7px 8px; border: none; border-radius: 999px; cursor: pointer;
+  background: none; color: var(--app-dim); font-size: 0.74rem; font-weight: 700;
   font-family: inherit; transition: all 0.15s ease; min-height: 34px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .lb-seg-btn.on { background: #F5A623; color: #1A1300; }
 .lb-friends {
@@ -1159,6 +1160,44 @@ html[data-theme="light"] .card:hover {
 }
 .lb-row:hover { border-color: var(--app-tint-strong); }
 .lb-row.me { background: rgba(245,166,35,0.1); border-color: rgba(245,166,35,0.35); }
+/* Weekly race zones — the visible stakes of the promotion mechanic */
+.lb-row.z-promote { border-left: 3px solid rgba(61,214,140,0.7); background: linear-gradient(90deg, rgba(61,214,140,0.07), transparent 40%), var(--app-card); }
+.lb-row.z-demote { border-left: 3px solid rgba(255,84,112,0.6); background: linear-gradient(90deg, rgba(255,84,112,0.06), transparent 40%), var(--app-card); }
+.lb-zones-legend {
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700;
+  margin-top: -4px;
+}
+.lb-zl.up { color: #3DD68C; }
+.lb-zl.down { color: #FF5470; }
+/* Pinned self row — you're always in the race even when off-page */
+.lb-pin {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px 12px; border-radius: 12px; margin-top: 2px;
+  position: sticky; bottom: 8px; z-index: 5;
+  background: rgba(245,166,35,0.12); border: 1px solid rgba(245,166,35,0.45);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 20px rgba(0,0,0,0.25); min-height: 52px;
+}
+.lb-pin .lb-nm { color: #F5A623; }
+.lb-pin-sub {
+  font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; color: #F5A623;
+  opacity: 0.85;
+}
+.lb-pin .lb-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lb-pin .lb-xp {
+  font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; font-weight: 700;
+  flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 1px;
+}
+/* Profile sheet actions: duel challenge + follow side by side */
+.lb-sheet-cta { display: flex; gap: 8px; flex-shrink: 0; align-items: center; }
+.lb-challenge {
+  padding: 7px 14px; border-radius: 999px; cursor: pointer; flex-shrink: 0;
+  font-size: 0.76rem; font-weight: 700; font-family: inherit; min-height: 36px;
+  border: 1px solid rgba(245,166,35,0.45); background: rgba(245,166,35,0.12); color: #F5A623;
+  transition: all 0.15s ease;
+}
+.lb-challenge:hover { background: rgba(245,166,35,0.22); }
 .lb-rank {
   font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700;
   color: var(--app-faint); width: 22px; text-align: center; flex-shrink: 0;
