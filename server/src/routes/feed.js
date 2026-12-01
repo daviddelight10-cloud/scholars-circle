@@ -2,6 +2,7 @@ import express from "express";
 import { prisma } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { AUTHOR_SELECT, publicUser } from "../lib/social.js";
+import { addLeagueXP } from "../lib/badges.js";
 
 const router = express.Router();
 
@@ -649,6 +650,7 @@ router.post("/posts/:id/accept", requireAuth, async (req, res) => {
           where: { id: comment.userId },
           data: { totalXp: { increment: ACCEPT_ANSWER_XP } },
         }).catch(() => {});
+        addLeagueXP(comment.userId, ACCEPT_ANSWER_XP, { source: "accepted", dedupeKey: `acceptans:${comment.id}` }).catch(() => {});
       }
       await prisma.userProgress.upsert({
         where: { userId: uid },
@@ -659,6 +661,7 @@ router.post("/posts/:id/accept", requireAuth, async (req, res) => {
         where: { id: uid },
         data: { totalXp: { increment: ACCEPT_ASKER_XP } },
       }).catch(() => {});
+      addLeagueXP(uid, ACCEPT_ASKER_XP, { source: "accepted", dedupeKey: `acceptask:${post.id}` }).catch(() => {});
 
       if (comment.userId !== uid) {
         const asker = await prisma.user.findUnique({ where: { id: uid }, select: { fullName: true, username: true } });

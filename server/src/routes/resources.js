@@ -2187,6 +2187,10 @@ router.post("/fsrs/rate", requireAuth, async (req, res) => {
         create: { userId: req.user.sub, xp: xpAwarded },
         update: { xp: { increment: xpAwarded } },
       }).catch(() => {});
+      // League + leaderboard + group XP — practice ratings were the only XP
+      // source skipping this, so daily/weekly/monthly boards never saw them.
+      // No dedupeKey: every rating is a fresh event (re-asks, re-reviews).
+      addLeagueXP(req.user.sub, xpAwarded, { source: "practice" }).catch(() => {});
     }
 
     res.json({
@@ -3828,6 +3832,7 @@ router.post("/folders/:folderId/quiz-attempts", requireAuth, async (req, res) =>
         create: { userId: req.user.sub, xp: xpAwarded },
         update: { xp: { increment: xpAwarded } },
       }).catch(() => {});
+      addLeagueXP(req.user.sub, xpAwarded, { source: "quiz", dedupeKey: `folderquiz:${attempt.id}` }).catch(() => {});
     }
 
     res.json({
