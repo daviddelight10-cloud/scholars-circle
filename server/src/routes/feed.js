@@ -652,16 +652,21 @@ router.post("/posts/:id/accept", requireAuth, async (req, res) => {
         }).catch(() => {});
         addLeagueXP(comment.userId, ACCEPT_ANSWER_XP, { source: "accepted", dedupeKey: `acceptans:${comment.id}` }).catch(() => {});
       }
-      await prisma.userProgress.upsert({
-        where: { userId: uid },
-        update: { xp: { increment: ACCEPT_ASKER_XP } },
-        create: { userId: uid, xp: ACCEPT_ASKER_XP },
-      });
-      await prisma.user.update({
-        where: { id: uid },
-        data: { totalXp: { increment: ACCEPT_ASKER_XP } },
-      }).catch(() => {});
-      addLeagueXP(uid, ACCEPT_ASKER_XP, { source: "accepted", dedupeKey: `acceptask:${post.id}` }).catch(() => {});
+      // Asker XP only when the accepted answer came from someone else —
+      // accepting your own comment must not mint XP (post→self-comment→accept
+      // loop is otherwise unlimited farming).
+      if (comment.userId !== uid) {
+        await prisma.userProgress.upsert({
+          where: { userId: uid },
+          update: { xp: { increment: ACCEPT_ASKER_XP } },
+          create: { userId: uid, xp: ACCEPT_ASKER_XP },
+        });
+        await prisma.user.update({
+          where: { id: uid },
+          data: { totalXp: { increment: ACCEPT_ASKER_XP } },
+        }).catch(() => {});
+        addLeagueXP(uid, ACCEPT_ASKER_XP, { source: "accepted", dedupeKey: `acceptask:${post.id}` }).catch(() => {});
+      }
 
       if (comment.userId !== uid) {
         const asker = await prisma.user.findUnique({ where: { id: uid }, select: { fullName: true, username: true } });
@@ -672,7 +677,7 @@ router.post("/posts/:id/accept", requireAuth, async (req, res) => {
       }
     }
 
-    res.json({ acceptedCommentId: comment.id, xpAwarded: firstAward });
+    res.json({ acceptedCommentId: comment.id, xpAwarded: firstAward && comment.userId !== uid });
   } catch (err) {
     console.error("Accept answer error:", err);
     res.status(500).json({ error: "Failed to accept answer" });

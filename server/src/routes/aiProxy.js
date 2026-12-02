@@ -6,6 +6,17 @@ import { prisma } from "../db.js";
 
 const router = express.Router();
 
+// Client-supplied model names spend the shared API keys — only cheap,
+// known-good models may be requested. Anything else falls back to the
+// provider default (fail-soft, not a hard error, so old clients keep working).
+const ALLOWED_MODELS = {
+  gemini: new Set(["gemini-3.8-flash", "gemini-3.1-flash", "gemini-3-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]),
+  openrouter: new Set(["z-ai/glm-5.3-flash", "z-ai/glm-4.5-flash", "z-ai/glm-4.5-air", "google/gemini-2.5-flash", "google/gemini-2.5-flash-lite", "openai/gpt-4o-mini", "deepseek/deepseek-v3.2"]),
+  openai: new Set(["gpt-4o-mini", "gpt-4.1-mini", "gpt-4.1-nano"]),
+};
+const pickModel = (provider, requested, fallback) =>
+  typeof requested === "string" && ALLOWED_MODELS[provider]?.has(requested) ? requested : fallback;
+
 // GET /ai-proxy/usage — Returns today's AI usage count and limit for the frontend
 router.get("/usage", requireAuth, async (req, res) => {
   try {
@@ -45,7 +56,7 @@ router.post("/generate", requireAuth, aiRateLimit, async (req, res) => {
     switch (provider) {
       case "gemini":
         apiKey = process.env.GEMINI_API_KEY;
-        const geminiModel = model || process.env.GEMINI_MODEL || "gemini-3.8-flash";
+        const geminiModel = pickModel("gemini", model, process.env.GEMINI_MODEL || "gemini-3.8-flash");
         apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`;
         headers = { "Content-Type": "application/json" };
         requestBody = {
@@ -69,7 +80,7 @@ router.post("/generate", requireAuth, aiRateLimit, async (req, res) => {
 
       case "openrouter":
         apiKey = process.env.OPENROUTER_API_KEY;
-        const openrouterModel = model || "z-ai/glm-5.3-flash";
+        const openrouterModel = pickModel("openrouter", model, "z-ai/glm-5.3-flash");
         apiUrl = "https://openrouter.ai/api/v1/chat/completions";
         headers = {
           "Content-Type": "application/json",
@@ -96,7 +107,7 @@ router.post("/generate", requireAuth, aiRateLimit, async (req, res) => {
 
       case "openai":
         apiKey = process.env.OPENAI_API_KEY;
-        const openaiModel = model || "gpt-4o-mini";
+        const openaiModel = pickModel("openai", model, "gpt-4o-mini");
         apiUrl = "https://api.openai.com/v1/chat/completions";
         headers = {
           "Content-Type": "application/json",
@@ -321,7 +332,7 @@ router.post("/tutor", requireAuth, aiRateLimit, async (req, res) => {
           "X-Title": "Scholar's Circle",
         };
         requestBody = {
-          model: model || "z-ai/glm-5.3-flash",
+          model: pickModel("openrouter", model, "z-ai/glm-5.3-flash"),
           messages: [{ role: "user", content: finalPrompt }],
           max_tokens: 32768,
           reasoning: { effort: "low" },
@@ -337,7 +348,7 @@ router.post("/tutor", requireAuth, aiRateLimit, async (req, res) => {
           "Authorization": `Bearer ${apiKey}`,
         };
         requestBody = {
-          model: model || "gpt-4o-mini",
+          model: pickModel("openai", model, "gpt-4o-mini"),
           messages: [{ role: "user", content: finalPrompt }],
           max_tokens: 8192,
           stream: true,
@@ -346,7 +357,7 @@ router.post("/tutor", requireAuth, aiRateLimit, async (req, res) => {
       }
       case "gemini": {
         apiKey = process.env.GEMINI_API_KEY;
-        const geminiModel = model || process.env.GEMINI_MODEL || "gemini-3.8-flash";
+        const geminiModel = pickModel("gemini", model, process.env.GEMINI_MODEL || "gemini-3.8-flash");
         apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:streamGenerateContent?alt=sse&key=${apiKey}`;
         headers = { "Content-Type": "application/json" };
         requestBody = {
@@ -469,7 +480,7 @@ router.post("/generate-multimodal", requireAuth, aiRateLimit, async (req, res) =
     switch (useProvider) {
       case "openrouter":
         apiKey = process.env.OPENROUTER_API_KEY;
-        const openrouterModel = model || "z-ai/glm-5.3-flash";
+        const openrouterModel = pickModel("openrouter", model, "z-ai/glm-5.3-flash");
         apiUrl = "https://openrouter.ai/api/v1/chat/completions";
         headers = {
           "Content-Type": "application/json",
@@ -521,7 +532,7 @@ router.post("/generate-multimodal", requireAuth, aiRateLimit, async (req, res) =
 
       case "gemini":
         apiKey = process.env.GEMINI_API_KEY;
-        const geminiModel = model || process.env.GEMINI_MODEL || "gemini-3.8-flash";
+        const geminiModel = pickModel("gemini", model, process.env.GEMINI_MODEL || "gemini-3.8-flash");
         apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`;
         headers = { "Content-Type": "application/json" };
 

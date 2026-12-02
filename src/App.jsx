@@ -4291,27 +4291,13 @@ function App() {
     // so we don't gate on the `token` state (which may be empty on first render
     // even when localStorage already has a valid token, causing the interval to
     // never start on page reload).
-    if (!auth.user) {
-
-      console.log("[polling] Skipping - no user");
-
-      return;
-
-    }
-
-    
-
-    console.log("[polling] Starting activation polling for user:", auth.user?.username);
-
-    
+    if (!auth.user) return;
 
     // Initialize ref with current activation status ONLY if not already set
 
     if (prevActivationRef.current === null) {
 
       prevActivationRef.current = auth.user?.isActivated === true;
-
-      console.log("[polling] Initialized prevActivationRef to:", prevActivationRef.current);
 
     }
 
@@ -4321,24 +4307,28 @@ function App() {
 
     refreshAuth();
 
-    // Use a faster interval (10s) while the user is NOT yet activated so
-    // activation feels near-instant; slow down to 30s once activated.
-    const intervalMs = auth.user?.isActivated ? 30000 : 10000;
-
-    const interval = setInterval(refreshAuth, intervalMs);
-
-    
-
-    console.log(`[polling] Interval set up, checking every ${intervalMs / 1000}s`);
-
-    
+    // Backoff instead of a fixed interval: unactivated users poll fast (10s)
+    // only for the first ~30s — that's the just-paid window where activation
+    // must feel instant — then relax to 30s and settle at 60s. Free users are
+    // the majority, so a permanent 10s loop costs the server 6 req/min each.
+    // Activated users sit at 30s; activation itself also lands immediately
+    // via the payment-verify refresh, this only has to catch deactivation.
+    let checks = 0;
+    let timer = null;
+    let cancelled = false;
+    const schedule = () => {
+      const ms = auth.user?.isActivated ? 30000 : checks < 3 ? 10000 : checks < 10 ? 30000 : 60000;
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        if (!document.hidden) { checks += 1; refreshAuth(); }
+        schedule();
+      }, ms);
+    };
+    schedule();
 
     return () => {
-
-      console.log("[polling] Cleaning up interval");
-
-      clearInterval(interval);
-
+      cancelled = true;
+      clearTimeout(timer);
     };
 
 
