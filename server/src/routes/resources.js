@@ -8,6 +8,7 @@ import multer from "multer";
 import path from "path";
 import { uploadFile, deleteFile } from "../lib/supabaseStorage.js";
 import { classifyResourceTags } from "../lib/classifyDocument.js";
+import { indexResourceText } from "../lib/documentTextIndex.js";
 import { updateUniversalStreak } from "../lib/streak.js";
 import { fsrsRate, fsrsNewCard, intervalLabel, stateLabel, isMastered } from "../lib/fsrs.js";
 import { pptxToPdf } from "../lib/pptxToPdf.js";
@@ -968,22 +969,27 @@ router.post("/quiz-attempts", requireAuth, xpAttemptLimiter, async (req, res) =>
     // generated-exam attempts (their questions aren't part of the review pool)
     if (details && Array.isArray(details) && !skipFsrs) {
       const now = new Date();
-      for (const d of details) {
-        // Map quiz result to FSRS grade (1=Again, 2=Hard, 3=Good, 4=Easy)
-        const grade = d.correct ? (d.timeSpentMs && d.timeSpentMs < 5000 ? 4 : 3) : 1;
-
-        const existing = await prisma.pdfReviewItem.findUnique({
-          where: {
-            userId_resourceId_itemType_pageIndex_flashcardId: {
+      const valid = details.filter((d) => Number.isInteger(d?.questionIndex));
+      // One batched read for all touched cards (was a findUnique per question).
+      const existingRows = valid.length
+        ? await prisma.pdfReviewItem.findMany({
+            where: {
               userId: req.user.sub,
               resourceId,
               itemType: "mcq",
-              pageIndex: d.questionIndex,
               flashcardId: "none",
+              pageIndex: { in: [...new Set(valid.map((d) => d.questionIndex))] },
             },
-          },
-        }).catch(() => null);
+          }).catch(() => [])
+        : [];
+      const byIdx = new Map(existingRows.map((r) => [r.pageIndex, r]));
 
+      const writes = [];
+      for (const d of valid) {
+        // Map quiz result to FSRS grade (1=Again, 2=Hard, 3=Good, 4=Easy)
+        const grade = d.correct ? (d.timeSpentMs && d.timeSpentMs < 5000 ? 4 : 3) : 1;
+
+        const existing = byIdx.get(d.questionIndex);
         const card = existing
           ? {
               state: existing.state,
@@ -997,7 +1003,7 @@ router.post("/quiz-attempts", requireAuth, xpAttemptLimiter, async (req, res) =>
 
         const result = fsrsRate(card, grade, now);
 
-        await prisma.pdfReviewItem.upsert({
+        writes.push(prisma.pdfReviewItem.upsert({
           where: {
             userId_resourceId_itemType_pageIndex_flashcardId: {
               userId: req.user.sub,
@@ -1032,8 +1038,10 @@ router.post("/quiz-attempts", requireAuth, xpAttemptLimiter, async (req, res) =>
             nextReviewAt: result.nextReviewDate,
             dueAt: result.nextReviewDate,
           },
-        }).catch(() => {});
+        }));
       }
+      // All card writes in one transaction — a single round trip, not N.
+      if (writes.length) await prisma.$transaction(writes).catch(() => {});
     }
 
     // Update universal daily streak (synced across the whole app)
@@ -3132,6 +3140,10 @@ router.post("/", requireAuth, upload.single("file"), async (req, res) => {
     if ((resource.tags || []).length === 0) {
       classifyResourceTags(resource.id).catch(() => {});
     }
+
+    // Background: extract + persist document text for Scholar content search.
+    // Same fire-and-forget pattern as classification — never blocks the upload.
+    indexResourceText(resource.id).catch(() => {});
 
     // Background: auto-match document to curriculum topics if a skeleton exists
     const uploadCourseCode = resource.subject || folder?.courseCode;

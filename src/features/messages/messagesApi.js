@@ -17,6 +17,8 @@ async function req(path, { token, method = "GET", body } = {}) {
 export const messagesApi = {
   getInbox: ({ token } = {}) => req("/api/messages/inbox", { token }),
   getUnreadCount: ({ token } = {}) => req("/api/messages/unread-count", { token }),
+  // One heartbeat: { dm, groups, arena, total } — replaces per-endpoint polls.
+  getBadges: ({ token } = {}) => req("/api/badges", { token }),
   searchPeers: ({ token, q } = {}) =>
     req(`/api/messages/peers${q ? `?q=${encodeURIComponent(q)}` : ""}`, { token }),
   // Returns { messages, peerTyping, peerOnline }

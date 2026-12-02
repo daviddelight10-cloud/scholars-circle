@@ -662,6 +662,20 @@ function App() {
     return () => window.removeEventListener("sc-open-duel", consume);
   }, []);
 
+  // Material cards in the Scholar orb chat deep-link straight into the
+  // resource viewer — same overlay path the AI Tutor uses.
+  useEffect(() => {
+    const consume = (e) => {
+      const token = e?.detail?.token;
+      if (!token) return;
+      setHomeViewerPage(null);
+      setHomeViewerReturnTab(tab);
+      setHomeViewerToken(token);
+    };
+    window.addEventListener("sc-open-resource", consume);
+    return () => window.removeEventListener("sc-open-resource", consume);
+  }, [tab]);
+
   // Listen for "Start Studying" from embedded roadmap in Research Hub folders
   useEffect(() => {
     const handleOpenStudy = (e) => {
@@ -4343,11 +4357,13 @@ function App() {
     let cancelled = false;
     const poll = async () => {
       try {
-        const [dm, grp] = await Promise.all([
-          messagesApi.getUnreadCount({ token }).catch(() => ({ count: 0 })),
-          groupsApi.unreadCount({ token }).catch(() => ({ count: 0 })),
-        ]);
-        if (!cancelled) setFeedUnread((dm?.count || 0) + (grp?.count || 0));
+        // One consolidated heartbeat — DM + group + arena counts in a single
+        // request. Broadcast so other surfaces (Feed tab pills) can consume
+        // the same payload instead of re-polling the per-endpoint counts.
+        const d = await messagesApi.getBadges({ token });
+        if (cancelled) return;
+        setFeedUnread((d?.dm || 0) + (d?.groups || 0));
+        window.dispatchEvent(new CustomEvent("sc:badges", { detail: d }));
       } catch {}
     };
     poll();

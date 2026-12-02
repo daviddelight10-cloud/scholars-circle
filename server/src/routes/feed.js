@@ -23,7 +23,14 @@ async function socialPush(uid, payload) {
 
 // Audience = people I follow + people at my university + me.
 // If the audience is too small, widen to everyone so new users still see content.
+// Cached 60s per user — this ran a 2000-row university scan on every feed
+// load AND every 45s "new posts" poll tick.
+const AUDIENCE_TTL_MS = 60_000;
+const audienceCache = new Map(); // uid -> { data, exp }
+
 async function getAudience(uid) {
+  const hit = audienceCache.get(uid);
+  if (hit && hit.exp > Date.now()) return hit.data;
   const me = await prisma.user.findUnique({
     where: { id: uid },
     select: { userProfile: { select: { universityId: true } } },
@@ -48,7 +55,16 @@ async function getAudience(uid) {
 
   const audience = new Set([...followingIds, ...uniIds, uid]);
   const global = audience.size < 10;
-  return { myUni, followingIds, audience: [...audience], global };
+  const data = { myUni, followingIds, audience: [...audience], global };
+
+  audienceCache.set(uid, { data, exp: Date.now() + AUDIENCE_TTL_MS });
+  // Cheap sweep so the map can't grow unbounded on busy servers.
+  if (audienceCache.size > 5000) {
+    const now = Date.now();
+    for (const [k, v] of audienceCache) if (v.exp <= now) audienceCache.delete(k);
+    if (audienceCache.size > 5000) audienceCache.delete(audienceCache.keys().next().value);
+  }
+  return data;
 }
 
 function postBlock(p, myId) {

@@ -54,6 +54,8 @@ import battleRoutes from "./routes/battles.js";
 import { startBattleJobs } from "./lib/battles.js";
 import osceRoomRoutes, { attachOsceSocket } from "./routes/osceRooms.js";
 import adminRoutes from "./routes/admin.js";
+import badgeRoutes from "./routes/badges.js";
+import compression from "compression";
 import { buildPageContextMessage } from "./lib/voiceGrounding.js";
 import { configurePush } from "./lib/pushSender.js";
 import { startStudyReminderJob } from "./lib/studyReminderJob.js";
@@ -63,6 +65,8 @@ import pageTutorRoutes from "./routes/pageTutor.js";
 import { startClassTestJob } from "./lib/classTestJob.js";
 import { seedBadges } from "./lib/badges.js";
 import { startLeagueJob } from "./lib/leagueJob.js";
+import scholarRoutes from "./routes/scholar.js";
+import { ensureTextIndex } from "./lib/documentTextIndex.js";
 import { prisma } from "./db.js";
 import { WebSocketServer, WebSocket } from "ws";
 import { verifySupabaseToken } from "./lib/verifySupabaseToken.js";
@@ -112,6 +116,11 @@ app.use(helmet({
 
 // Cookie parser
 app.use(cookieParser());
+
+// gzip/deflate on responses — feed/mcqData payloads compress ~80%, cutting
+// billed egress and socket hold time. text/event-stream isn't compressible,
+// so the AI-proxy SSE streams pass through untouched.
+app.use(compression());
 
 // Body parsing with size limits
 // Capture raw body for Paystack webhook signature verification
@@ -210,12 +219,14 @@ app.use("/api/voice-session", voiceSessionRoutes);
 app.use("/api/curriculum", curriculumRoutes);
 app.use("/api/study-cache", studyCacheRoutes);
 app.use("/api/live-quiz", liveQuizRoutes);
+app.use("/scholar", scholarRoutes);
 app.use("/api/arena", arenaRoutes);
 app.use("/api/arena", streakPairRoutes);
 app.use("/api/people", peopleRoutes);
 app.use("/api/battles", battleRoutes);
 app.use("/api/osce-rooms", osceRoomRoutes);
 app.use("/api/feed", feedRoutes);
+app.use("/api/badges", badgeRoutes);
 app.use("/og", ogRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/page-tutor", pageTutorRoutes);
@@ -502,6 +513,10 @@ const server = app.listen(port, "0.0.0.0", async () => {
   // Don't connect to database on startup - use lazy connection
   // This prevents connection pool exhaustion during container restarts
   console.log("Server started. Database will connect on first request.");
+
+  // FTS expression index for Scholar content search — cannot be expressed in
+  // Prisma schema and db push never runs migration.sql, so it is ensured here.
+  setTimeout(() => ensureTextIndex(), 5000);
 });
 
 // Attach the WebSocket upgrade handler to the actual http.Server instance.

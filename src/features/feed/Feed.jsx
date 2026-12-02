@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { feedApi } from "./feedApi";
 import { messagesApi } from "../messages/messagesApi";
-import { groupsApi } from "../groups/groupsApi";
 import { FeedCard, ActivityRow, RoomCard, DividerBlock } from "./FeedCard";
 import { Composer } from "./Composer";
 import { ProfileSheet } from "./ProfileSheet";
@@ -185,15 +184,16 @@ export default function Feed({ authUser, token, subjects = [], onOpenTab, onOpen
     return () => clearInterval(iv);
   }, [token, tab, circleOnly, subject, blocks]);
 
-  // Unread badges — DMs on the Chats tab, group messages on the Groups tab
+  // Unread badges — DMs on the Chats tab, group messages on the Groups tab.
+  // Consumed from the app's consolidated /api/badges heartbeat (sc:badges)
+  // instead of re-polling the same counts here — one immediate fetch on
+  // mount so the pills aren't stale while the heartbeat is mid-cycle.
   useEffect(() => {
-    const poll = () => {
-      messagesApi.getUnreadCount({ token }).then((d) => setUnread(d?.count || 0)).catch(() => {});
-      groupsApi.unreadCount({ token }).then((d) => setGroupUnread(d?.count || 0)).catch(() => {});
-    };
-    poll();
-    const iv = setInterval(poll, 30000);
-    return () => clearInterval(iv);
+    const apply = (d) => { setUnread(d?.dm || 0); setGroupUnread(d?.groups || 0); };
+    messagesApi.getBadges({ token }).then(apply).catch(() => {});
+    const onBadges = (e) => apply(e.detail);
+    window.addEventListener("sc:badges", onBadges);
+    return () => window.removeEventListener("sc:badges", onBadges);
   }, [token]);
 
   // Deep links: notification taps / invite URLs route into a section.
