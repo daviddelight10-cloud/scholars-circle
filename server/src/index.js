@@ -66,6 +66,7 @@ import { startClassTestJob } from "./lib/classTestJob.js";
 import { seedBadges } from "./lib/badges.js";
 import { startLeagueJob } from "./lib/leagueJob.js";
 import scholarRoutes from "./routes/scholar.js";
+import docTutorRoutes, { sweepDocTutor } from "./routes/docTutor.js";
 import { ensureTextIndex } from "./lib/documentTextIndex.js";
 import { prisma } from "./db.js";
 import { WebSocketServer, WebSocket } from "ws";
@@ -220,6 +221,7 @@ app.use("/api/curriculum", curriculumRoutes);
 app.use("/api/study-cache", studyCacheRoutes);
 app.use("/api/live-quiz", liveQuizRoutes);
 app.use("/scholar", scholarRoutes);
+app.use("/doc-tutor", docTutorRoutes);
 app.use("/api/arena", arenaRoutes);
 app.use("/api/arena", streakPairRoutes);
 app.use("/api/people", peopleRoutes);
@@ -517,6 +519,7 @@ const server = app.listen(port, "0.0.0.0", async () => {
   // FTS expression index for Scholar content search — cannot be expressed in
   // Prisma schema and db push never runs migration.sql, so it is ensured here.
   setTimeout(() => ensureTextIndex(), 5000);
+  setTimeout(() => sweepDocTutor(), 8000);
 });
 
 // Attach the WebSocket upgrade handler to the actual http.Server instance.

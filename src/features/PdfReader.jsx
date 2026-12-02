@@ -54,6 +54,9 @@ import { usePageTutor } from "./pdf-reader/page-tutor/usePageTutor.js";
 import LessonPanel from "./pdf-reader/page-tutor/LessonPanel.jsx";
 import LectureBar from "./pdf-reader/page-tutor/LectureBar.jsx";
 import ChapterReview from "./pdf-reader/page-tutor/ChapterReview.jsx";
+import { useDocTutor } from "./pdf-reader/doc-tutor/useDocTutor.js";
+import CourseHome, { CourseEntry } from "./pdf-reader/doc-tutor/CourseHome.jsx";
+import DocChapterView from "./pdf-reader/doc-tutor/ChapterView.jsx";
 import Celebration from "./pdf-reader/page-tutor/Celebration.jsx";
 import { checkRankJump } from "../lib/rankWatch.js";
 import { buildLessonContext } from "./pdf-reader/page-tutor/lessonUtils.js";
@@ -1828,11 +1831,27 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     await voice.startSession(propResourceId, voiceName, currentPage, pageTextRef.current, { level: voiceLevel, allowPageNav: true, lessonContext });
   }, [propResourceId, voiceName, voiceLevel, currentPage, voice, getPageText]);
 
+  // ── Doc Tutor — whole-document course (replaces per-page lessons) ─────────
+  const docTutor = useDocTutor({ resourceId: propResourceId });
+  const docReviewItems = useMemo(() => {
+    const out = [...(pageTutor.reviewItems || [])];
+    for (const ch of docTutor.course?.chapters || []) {
+      if (ch.locked || ch.status !== "ready" || !ch.content) continue;
+      for (const r of ch.content.recall || []) {
+        const options = Array.isArray(r.options) ? r.options.map((o) => String(o).replace(/^[A-D][.)]s*/, "")) : [];
+        const ci = "ABCD".indexOf(String(r.correct || "").trim().toUpperCase().charAt(0));
+        if (options.length >= 2 && ci >= 0) {
+          out.push({ page: ch.pageStart, question: r.question, options, correct_index: ci, explanation: r.answer || "" });
+        }
+      }
+    }
+    return out;
+  }, [pageTutor.reviewItems, docTutor.course]);
+
   // ── Page Tutor handlers ────────────────────────────────────────────────────
   const handleExplain = useCallback(() => {
     setStudyView("lesson");
-    pageTutor.explain(currentPage);
-  }, [currentPage, pageTutor]);
+  }, []);
 
   // ── Lecture mode — continuous playback across a page range ──────────────────
   const [lecture, setLecture] = useState(null);          // { queue:[pages], pos, cachedOnly }
@@ -6770,26 +6789,7 @@ Passage:
                           style={{ background: "none", border: "none", color: T.muted, fontSize: 16, cursor: "pointer", padding: "0 4px 0 0", fontFamily: "inherit" }}
                           title="Back to tools"
                         >‹</button>
-                        {studyView === "review" ? "Chapter review" : `Page Tutor · p.${currentPage}`}
-                        {studyView === "lesson" && (
-                          <button
-                            onClick={() => setLessonView((v) => (v === "map" ? "list" : "map"))}
-                            disabled={!pageTutor.lesson?.lesson?.sections?.length}
-                            title={pageTutor.lesson?.lesson?.sections?.length
-                              ? (lessonView === "map" ? "Back to lesson" : "Mind map")
-                              : "Explain this page first"}
-                            aria-label="Mind map"
-                            style={{
-                              marginLeft: 5, width: 24, height: 24, borderRadius: 7, flexShrink: 0,
-                              display: "inline-flex", alignItems: "center", justifyContent: "center",
-                              border: `1px solid ${lessonView === "map" ? "rgba(79,142,247,0.5)" : T.border}`,
-                              background: lessonView === "map" ? "rgba(79,142,247,0.14)" : "transparent",
-                              color: lessonView === "map" ? "#4F8EF7" : T.muted,
-                              fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: 0,
-                              opacity: pageTutor.lesson?.lesson?.sections?.length ? 1 : 0.4,
-                            }}
-                          ><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="5" cy="12" r="2.5" /><circle cx="19" cy="5" r="2.5" /><circle cx="19" cy="19" r="2.5" /><path d="M7.3 10.9 16.7 6.1M7.3 13.1 16.7 17.9" /></svg></button>
-                        )}
+                        {studyView === "review" ? "Chapter review" : "Doc Tutor"}
                       </>
                     ) : (
                       <>
@@ -6806,7 +6806,7 @@ Passage:
                 {studyView === "review" ? (
                   <ChapterReview
                     T={T}
-                    items={pageTutor.reviewItems}
+                    items={docReviewItems}
                     resourceId={propResourceId}
                     duePages={duePages}
                     deckItems={studyDeck.items}
@@ -6820,25 +6820,35 @@ Passage:
                   />
                 ) : studyView === "lesson" ? (
                   <>
-                  <LectureBar
-                    T={T}
-                    page={currentPage}
-                    numPages={numPages}
-                    tutor={pageTutor}
-                    ctl={{ lecture, blocked: lectureBlocked, prep: lecturePrep, premium: aiUsage?.isActivated, start: startLecture, stop: stopLecture, resume: resumeLecture }}
-                  />
-                  <LessonPanel
-                    T={T}
-                    page={currentPage}
-                    tutor={pageTutor}
-                    view={lessonView}
-                    onViewChange={setLessonView}
-                    onAskVoice={handleTutorAsk}
-                    onSeeOnPage={handleSeeOnPage}
-                    onToast={(m) => toastDeck(m)}
-                    follow={followAlong}
-                    onToggleFollow={() => setFollowAlong((f) => !f)}
-                  />
+                  {!docTutor.course ? (
+                    <CourseEntry T={T} status={docTutor.status} error={docTutor.error} onStart={docTutor.start} />
+                  ) : docTutor.activeChapter == null || !docTutor.course.chapters?.[docTutor.activeChapter] ? (
+                    <CourseHome
+                      T={T}
+                      course={docTutor.course}
+                      completed={docTutor.completed}
+                      activeChapter={docTutor.activeChapter}
+                      onOpenChapter={(idx) => docTutor.setActiveChapter(idx)}
+                    />
+                  ) : (
+                    <DocChapterView
+                      T={T}
+                      course={docTutor.course}
+                      chapter={docTutor.course.chapters[docTutor.activeChapter]}
+                      player={docTutor.player}
+                      isPremiumUser={!!aiUsage?.isActivated}
+                      speechOk={docTutor.speechSupported}
+                      completed={docTutor.completed}
+                      onBack={() => docTutor.setActiveChapter(null)}
+                      onListen={docTutor.listen}
+                      onToggle={docTutor.toggle}
+                      onSeek={docTutor.seekBy}
+                      onSpeed={docTutor.cycleSpeed}
+                      onPlaySection={docTutor.playSection}
+                      onComplete={docTutor.completeChapter}
+                      onOpenPage={(pg) => goToPage(pg)}
+                    />
+                  )}
                   </>
                 ) : (
                 <>
@@ -6919,9 +6929,9 @@ Passage:
                         <div className="sc-shimmer-bar" style={{ position: "absolute", inset: 0, opacity: 0.22, pointerEvents: "none" }} />
                         <span className="pss-hero-ico"><IcoSpark size={19} /></span>
                         <span className="pss-hero-main">
-                          <div className="pss-hero-title">Explain this page</div>
+                          <div className="pss-hero-title">Teach me this document</div>
                           <div className="pss-hero-sub">
-                            Simple walkthrough + audio · page {currentPage}
+                            A guided course — simple explanations, clinical pearls, quizzes
                           </div>
                         </span>
                         <span style={{ fontSize: 15 }}>›</span>
@@ -6929,7 +6939,7 @@ Passage:
                     )}
 
                     {/* Chapter review — mixed quiz across explained pages */}
-                    {propResourceId && (pageTutor.reviewItems.length >= 3 ? (
+                    {propResourceId && (docReviewItems.length >= 3 ? (
                       <button
                         onClick={() => setStudyView("review")}
                         className={`pss-row${dueCount > 0 ? " due" : ""}`}

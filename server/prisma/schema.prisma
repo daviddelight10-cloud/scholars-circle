@@ -165,6 +165,8 @@ model User {
 
   pageLessonEvents PageLessonEvent[]
 
+  docCourseEvents DocCourseEvent[]
+
   documentDownloads DocumentDownload[]
 
   lecturerProfile  LecturerProfile?
@@ -1630,6 +1632,7 @@ model Resource {
   @@index([contentHash])
   pageLessons   PageLesson[]
   textContent  ResourceTextContent?
+  docCourses   DocCourse[]
 }
 
 // ============ SCHOLAR CONTENT INDEX ============
@@ -1714,6 +1717,99 @@ model PageLessonEvent {
   createdAt DateTime @default(now())
 
   @@index([lessonId, kind])
+  @@index([userId])
+}
+
+// ============ DOC TUTOR ============
+// Whole-document courses — the successor to per-page lessons. One analysis
+// pass breaks the document into concept chapters; chapters generate
+// progressively in the background. The cache key is (contentHash,
+// promptVersion) so every student sharing the same file reuses one course.
+model DocCourse {
+  id            String   @id @default(cuid())
+  contentHash   String
+  resourceId    String?  // resource that triggered generation (audit/debug; cache is by hash)
+  resource      Resource? @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  triggeredBy   String?  // user whose request started generation — free-tier cap counts this
+  promptVersion Int      @default(1)
+  status        String   @default("analyzing") // analyzing | generating | ready | partial | failed | hidden
+  hidden        Boolean  @default(false)
+  generationSource String @default("gemini")   // gemini | glm — which engine produced the analysis
+  reportCount   Int      @default(0)
+  // Analysis output: course title, pitch, docType, chapter plan. Chapters
+  // themselves live in DocChapter rows — the outline is the skeleton only.
+  title         String   @default("")
+  pitch         String   @default("")   // one-line plain-language framing shown on course home
+  docType       String   @default("")   // lecture_slides | textbook | notes | past_questions
+  totalPages    Int      @default(0)
+  outline       Json                    // [{ index, title, subtitle, pageStart, pageEnd, hook }]
+  // Cost tracking across analysis + all chapters
+  model         String?
+  tokensIn      Int      @default(0)
+  tokensOut     Int      @default(0)
+  ttsChars      Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  chapters      DocChapter[]
+  events        DocCourseEvent[]
+
+  @@unique([contentHash, promptVersion])
+  @@index([contentHash])
+  @@index([status])
+}
+
+model DocChapter {
+  id          String   @id @default(cuid())
+  courseId    String
+  course      DocCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  idx         Int      // 0-based chapter position
+  title       String   @default("")
+  subtitle    String   @default("")
+  pageStart   Int      @default(1)
+  pageEnd     Int      @default(1)
+  status      String   @default("pending") // pending | generating | ready | failed
+  generationSource String @default("gemini")
+  content     Json?    // sections, clinical_anchor, key_points, recall, diagram_refs
+  audioStatus String   @default("idle")    // idle | pending | partial | ready | failed
+  voice       String   @default("Sulafat") // fixed — per-user voices fragment the shared cache
+  tokensIn    Int      @default(0)
+  tokensOut   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  audio       DocChapterAudio[]
+
+  @@unique([courseId, idx])
+  @@index([courseId, status])
+}
+
+model DocChapterAudio {
+  id         String   @id @default(cuid())
+  chapterId  String
+  chapter    DocChapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  sectionId  String    // matches content.sections[].id — per-section retry, never redo the chapter
+  path       String
+  durationMs Int       @default(0)
+  bytes      Int       @default(0)
+  status     String    @default("pending") // pending | ready | failed
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([chapterId, sectionId])
+}
+
+model DocCourseEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId  String
+  course    DocCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  kind      String    // open | chapter_complete | course_complete | recall_answer | flashcards_saved | listen | report
+  chapterIdx Int?
+  createdAt DateTime @default(now())
+
+  @@index([courseId, kind])
   @@index([userId])
 }
 
