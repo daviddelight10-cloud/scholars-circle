@@ -511,7 +511,15 @@ router.post("/chat", requireAuth, aiRateLimit, async (req, res) => {
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders?.();
-  const emit = (obj) => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch {} };
+  // res.flush() matters here: the compression middleware otherwise holds
+  // small writes in zlib's buffer, and the student would watch a silent
+  // spinner through the very tool-narration that makes the wait tolerable.
+  const emit = (obj) => {
+    try {
+      res.write(`data: ${JSON.stringify(obj)}\n\n`);
+      res.flush?.();
+    } catch {}
+  };
   let clientGone = false;
   const clientCloseCtl = new AbortController();
   req.on("close", () => { clientGone = true; clientCloseCtl.abort(); });
