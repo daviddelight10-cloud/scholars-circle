@@ -263,10 +263,6 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
   // cardStates snapshot at run start — the end screen diffs against it to
   // show the session's learning progress (dots gained, cards graduated).
   const masteryStartRef = useRef(null);
-  // Wrong-pick explanations, session-cached per card+option — the same
-  // distractor picked twice never costs a second AI call.
-  const misconceptionCacheRef = useRef({});
-
   // Per-card state
   const [locked, setLocked] = useState(false);
   const [picked, setPicked] = useState(null);
@@ -908,7 +904,6 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     answersRef.current[q._pageIndex] = String.fromCharCode(65 + (q._order ? q._order[i] : i));
     applyRating(q, isCorrect, false);
     resolveAnswer(q, { isCorrect, pickedIdx: i, optEl: appRef.current?.querySelectorAll('.opt')?.[i] });
-    if (!isCorrect) fetchMisconception(q, i);
   }
 
   // Typed free-recall answer — fuzzy-matched against the correct option text.
@@ -1028,35 +1023,6 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     setEliminated((prev) => new Set(prev).add(wrongKeys[Math.floor(Math.random() * wrongKeys.length)]));
   }
 
-  // Auto misconception feedback on wrong MCQ picks — names the specific
-  // confusion the chosen distractor represents, not just why the key is
-  // right. Auto-opens the explain panel so the miss becomes a teaching
-  // moment; follow-up questions ride the same thread context.
-  async function fetchMisconception(q, pickIdx) {
-    const idxAtServe = current?.idx;
-    const cacheKey = `${q._key}:${pickIdx}`;
-    const optionsStr = q.opts.map((v, i2) => `${String.fromCharCode(65 + i2)}. ${v}`).join('\n');
-    const correctText = q.opts[q.a];
-    const pickedText = q.opts[pickIdx];
-    explainCtxRef.current = { qText: q.q, optionsStr, correct: correctText, pickedText };
-    // Only surface the panel while the same card is still live — a fast
-    // continue shouldn't have last question's panel land on the next card.
-    const open = (thread, loading) => {
-      if (lastIdxRef.current === idxAtServe) setExplain({ show: true, loading, thread });
-    };
-    const cached = misconceptionCacheRef.current[cacheKey];
-    if (cached) { open([{ role: 'ai', text: cached }], false); return; }
-    open([], true);
-    try {
-      const prompt = `You are a study tutor. A student answered this MCQ incorrectly.\n\nQuestion: ${q.q}\nOptions:\n${optionsStr}\nCorrect answer: ${correctText}\nStudent chose: ${pickedText}\n\nIn 2-3 sentences: first explain why the student's choice is tempting but wrong — name the specific confusion or misconception it represents — then briefly why the correct answer is right. Be warm and direct, no filler.`;
-      const text = (await callAI(prompt, { provider: 'openrouter' })) || 'No explanation generated.';
-      misconceptionCacheRef.current[cacheKey] = text;
-      open([{ role: 'ai', text }], false);
-    } catch {
-      open([{ role: 'ai', text: 'Could not load the explanation — tap ✨ Ask AI to try again.' }], false);
-    }
-  }
-
   async function handleExplain() {
     if (!current) return;
     const q = current.q;
@@ -1137,7 +1103,6 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
     setLocked(true);
     setHistory((h) => [...h, { q, picked: i, via: 'mcq', ok: isCorrect }]);
     resolveReviewAnswer(q, { isCorrect, optEl: appRef.current?.querySelectorAll('.opt')?.[i] });
-    if (!isCorrect) fetchMisconception(q, i);
   }
 
   function handleReviewNext() {

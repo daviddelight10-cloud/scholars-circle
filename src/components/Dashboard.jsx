@@ -17,6 +17,7 @@ import { useReviewPlan, subjectFolders } from "../hooks/useReviewPlan.js";
 import HIcon from "./home/HIcon.jsx";
 import ThemePill from "./home/ThemePill.jsx";
 import ArenaCard from "./home/ArenaCard.jsx";
+import PactCard from "./home/PactCard.jsx";
 import AvatarMark from "./AvatarMark.jsx";
 import PremName from "./PremName.jsx";
 import { useStreakMoment } from "../hooks/useStreakMoment.js";
@@ -634,6 +635,9 @@ export default function Dashboard({
               onTrySample={() => openResearchHub("community")}
             />
           </div>
+
+          {/* ── Streak pact: always visible, right under the hero ── */}
+          <PactCard className="hm-sec-pact" onOpenTab={onOpenTab} />
 
           {/* ── Arena: daily challenge, duels, live quizzes ── */}
           <ArenaCard className="hm-sec-arena" token={token} onOpen={() => onOpenTab?.("arena")} />

@@ -1396,6 +1396,63 @@ html[data-theme="light"] .hm-sess-dot { background: #B4530E; box-shadow: 0 0 0 3
   .hm-themepill-ic { animation: none; }
 }
 
+/* Streak pact card — flame-orange, sits right under the hero */
+.hm-pact {
+  margin-top: 12px; display: flex; align-items: center; gap: 13px; padding: 14px 14px;
+  border-radius: 20px; cursor: pointer; position: relative; overflow: hidden; width: 100%;
+  border: 1px solid rgba(255,120,60,.5);
+  background:
+    radial-gradient(110% 140% at 0% 0%, rgba(255,110,50,.26), transparent 58%),
+    linear-gradient(120deg, rgba(255,90,40,.14), var(--app-tint-soft));
+  box-shadow: 0 6px 22px rgba(255,100,40,.16), inset 0 1px 0 rgba(255,255,255,.07);
+  transition: transform .15s; text-align: left; font-family: inherit; color: inherit;
+}
+.hm-pact:active { transform: scale(.98); }
+.hm-pact.safe { border-color: rgba(110,231,160,.5); background: radial-gradient(110% 140% at 0% 0%, rgba(110,231,160,.2), transparent 58%), linear-gradient(120deg, rgba(60,200,120,.1), var(--app-tint-soft)); box-shadow: 0 6px 20px rgba(60,200,120,.12), inset 0 1px 0 rgba(255,255,255,.07); }
+.hm-pact.risk { border-color: rgba(255,107,138,.7); animation: hm-arena-throb 2.2s ease-in-out infinite; }
+.hm-pact-orb {
+  position: relative; width: 50px; height: 50px; border-radius: 16px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; flex-direction: column; color: #fff;
+  background: linear-gradient(145deg, #ff9a3d, #ff4d2e); box-shadow: 0 4px 14px rgba(255,90,40,.45);
+}
+.hm-pact-orb b { font-family: var(--hm-font-display); font-size: 12px; font-weight: 900; line-height: 1; margin-top: -1px; }
+.hm-pact-orb:not(.lit) { filter: grayscale(.7) brightness(.85); }
+.hm-pact-orb.lit svg { animation: hm-pact-flicker 1.8s ease-in-out infinite; transform-origin: 50% 90%; }
+@keyframes hm-pact-flicker { 0%,100% { transform: scale(1) rotate(0); } 40% { transform: scale(1.1) rotate(-3deg); } 70% { transform: scale(.96) rotate(2deg); } }
+.hm-pact.safe .hm-pact-orb { background: linear-gradient(145deg, #6ee7a0, #2fb872); box-shadow: 0 4px 14px rgba(47,184,114,.4); }
+.hm-pact-t { flex: 1; min-width: 0; }
+.hm-pact-eyebrow { display: inline-flex; align-items: center; gap: 4px; font-family: var(--hm-font-mono); font-size: 9px; font-weight: 800; letter-spacing: .12em; color: #ff8a4c; }
+.hm-pact.risk .hm-pact-eyebrow { color: #ff6b8a; }
+.hm-pact.safe .hm-pact-eyebrow { color: #6ee7a0; }
+.hm-pact-t h3 { font-family: var(--hm-font-display); font-size: 15px; font-weight: 800; margin: 3px 0 0; line-height: 1.2; }
+.hm-pact-t p { font-size: 11.5px; color: var(--hm-muted); margin: 3px 0 0; line-height: 1.35; }
+.hm-pact-chips { display: flex; gap: 5px; margin-top: 8px; }
+.hm-pact-chips span { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; color: var(--hm-muted); background: var(--app-tint-soft); border: 1px solid var(--app-line, rgba(255,255,255,.1)); }
+.hm-pact-chips span i { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid currentColor; opacity: .6; }
+.hm-pact-chips span.in { color: #6ee7a0; background: rgba(110,231,160,.12); border-color: rgba(110,231,160,.3); }
+.hm-pact-cta {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; padding: 9px 13px; border-radius: 999px; border: 0;
+  font-family: inherit; font-size: 12px; font-weight: 800; color: #fff; cursor: pointer;
+  background: linear-gradient(135deg, #ff9a3d, #ff4d2e); box-shadow: 0 3px 12px rgba(255,90,40,.4);
+  animation: hm-arena-nudge 2s ease-in-out infinite;
+}
+.hm-pact-cta.poke { background: var(--app-tint-med); color: var(--app-text); box-shadow: none; animation: none; border: 1px solid var(--app-line, rgba(255,255,255,.14)); }
+.hm-pact-cta:disabled { opacity: .5; }
+.hm-pact-go { width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: #fff; background: #ff6a33; }
+.hm-pact.safe .hm-pact-go { background: #2fb872; }
+@media (prefers-reduced-motion: reduce) {
+  .hm-pact, .hm-pact-orb.lit svg, .hm-pact-cta { animation: none !important; }
+}
+
+/* Streak pact — light theme */
+html[data-theme="light"] .hm-pact { border-color: rgba(224,100,40,.5); background: radial-gradient(110% 140% at 0% 0%, rgba(255,130,70,.28), transparent 58%), linear-gradient(120deg, rgba(255,140,80,.16), #FFF6EE); box-shadow: 0 6px 20px rgba(224,100,40,.16), inset 0 1px 0 rgba(255,255,255,.7); }
+html[data-theme="light"] .hm-pact.safe { border-color: rgba(21,156,99,.45); background: radial-gradient(110% 140% at 0% 0%, rgba(110,231,160,.3), transparent 58%), linear-gradient(120deg, rgba(60,200,120,.12), #F1FBF5); box-shadow: 0 6px 18px rgba(21,156,99,.14); }
+html[data-theme="light"] .hm-pact.risk { border-color: rgba(214,58,94,.6); }
+html[data-theme="light"] .hm-pact-eyebrow { color: #B84A12; }
+html[data-theme="light"] .hm-pact.risk .hm-pact-eyebrow { color: #C42A52; }
+html[data-theme="light"] .hm-pact.safe .hm-pact-eyebrow { color: #159C63; }
+html[data-theme="light"] .hm-pact-chips span.in { color: #159C63; background: rgba(21,156,99,.1); border-color: rgba(21,156,99,.3); }
+
 /* Arena card — light theme: warm card, darker gold text */
 html[data-theme="light"] .hm-arena {
   border-color: rgba(214,140,20,.5);
