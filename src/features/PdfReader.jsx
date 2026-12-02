@@ -113,6 +113,19 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
 
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
+  // Mirror for async callbacks (the visibility observer) so they never read a
+  // stale closure — and so the observer stops depending on currentPage itself.
+  const currentPageRef = useRef(1);
+  useEffect(() => { currentPageRef.current = currentPage; }, [currentPage]);
+  // User-intent pin: while set, the visibility observer may NOT move
+  // currentPage — a tap or an explicit jump beats geometry. { page, seen } —
+  // `seen` flips true once the observer reports the pinned page visible; the
+  // pin clears when a seen page fully leaves the viewport, or immediately on
+  // scroll input (wheel/touchmove). Without this, continuous scroll derives
+  // "current" purely from most-visible-wins geometry, which misidentifies
+  // short/landscape pages and page-boundary reading positions — Explain then
+  // teaches the wrong page.
+  const pagePinRef = useRef(null);
   const [scale, setScale] = useState(1);
   const [userZoomed, setUserZoomed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -1112,6 +1125,10 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     if (scrollMode !== "single") {
       const el = pageItemRefs.current[n - 1];
       if (el) el.scrollIntoView({ behavior: "smooth", block: "start", inline: "start" });
+      // Pin the jump target for the whole smooth scroll — otherwise passing
+      // intermediate pages win the visibility race mid-scroll, and a short
+      // target page can lose it permanently to a taller following page.
+      pagePinRef.current = { page: n, seen: false };
       setCurrentPage(n);
       return;
     }
@@ -1748,7 +1765,12 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     cctx.restore();
     const thumb = crop.toDataURL("image/png");
 
-    if (pg !== currentPage) setCurrentPage(pg);
+    // Circling content on a page is engagement with THAT page — pin it so the
+    // tutor/thread context can't drift back to the geometric winner.
+    if (pg !== currentPage) {
+      if (scrollMode !== "single" && scrollMode !== "book") pagePinRef.current = { page: pg, seen: true };
+      setCurrentPage(pg);
+    }
 
     // Get page text for context
     let pageText = "";
@@ -3634,6 +3656,24 @@ Passage:
     };
   }, []);
 
+  // Scroll input is the user moving on — release any tap/jump page pin so the
+  // observer resumes geometric tracking. (Scrollbar drags bypass both events;
+  // the observer's seen-and-exited sweep covers those.)
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer) return;
+    const releasePin = () => { pagePinRef.current = null; };
+    // One finger = scroll intent; two = pinch-zoom, which keeps the pin (the
+    // reader is zooming into the page they chose, not moving on from it).
+    const releasePinTouch = (e) => { if (e.touches.length === 1) pagePinRef.current = null; };
+    viewer.addEventListener("wheel", releasePin, { passive: true });
+    viewer.addEventListener("touchmove", releasePinTouch, { passive: true });
+    return () => {
+      viewer.removeEventListener("wheel", releasePin);
+      viewer.removeEventListener("touchmove", releasePinTouch);
+    };
+  }, []);
+
   // Keep the native listeners pointed at fresh handler closures
   useEffect(() => {
     liveHandlersRef.current = { onTouchMoveViewer, onWheelViewer, onGestureStartViewer, onGestureChangeViewer, onGestureEndViewer };
@@ -3733,7 +3773,22 @@ Passage:
     const rect = viewerRef.current?.getBoundingClientRect();
     const w = rect?.width || window.innerWidth;
     const x = ((e.clientX - (rect?.left || 0)) / w);
+    // Tap-to-focus: in continuous scroll the tapped page IS the current page —
+    // the reader said so with their finger. Pin it so the visibility observer
+    // can't override intent with geometry (short pages, boundary positions).
+    const pageEl = e.target.closest?.("[data-page]");
+    const tappedPage = pageEl ? parseInt(pageEl.dataset.page, 10) : 0;
+    // Touch taps fire after the 280ms double-tap window — if the user started
+    // scrolling in that gap, the tap wasn't a page-focus gesture after all.
+    const scroller = viewerRef.current;
+    const scrollAtTap = scroller ? { top: scroller.scrollTop, left: scroller.scrollLeft } : null;
     const act = () => {
+      const drifted = scroller && scrollAtTap &&
+        (Math.abs(scroller.scrollTop - scrollAtTap.top) > 8 || Math.abs(scroller.scrollLeft - scrollAtTap.left) > 8);
+      if (!drifted && tappedPage && scrollMode !== "single" && scrollMode !== "book" && tappedPage !== currentPageRef.current) {
+        pagePinRef.current = { page: tappedPage, seen: true }; // visible — it was just tapped
+        setCurrentPage(tappedPage);
+      }
       if (x < 0.2) {
         if (scrollMode !== "vertical") stepPage(-1);
       } else if (x > 0.8) {
@@ -3894,13 +3949,15 @@ Passage:
   useEffect(() => {
     if (scrollMode === "single" || scrollMode === "book" || !pdfDocRef.current) {
       if (observerRef.current) { observerRef.current.disconnect(); observerRef.current = null; }
+      pagePinRef.current = null; // pins are a continuous-scroll concept
       return;
     }
     if (observerRef.current) observerRef.current.disconnect();
 
     const observer = new IntersectionObserver((entries) => {
+      const cur = currentPageRef.current;
       const newVisible = new Set();
-      let mostVisiblePage = currentPage;
+      let mostVisiblePage = cur;
       let maxRatio = 0;
       entries.forEach((entry) => {
         const pg = parseInt(entry.target.dataset.page, 10);
@@ -3925,14 +3982,24 @@ Passage:
           }
         }
       });
+      // Pin lifecycle: mark it seen once the pinned page is actually visible
+      // (a jump target starts invisible mid-smooth-scroll — clearing then
+      // would defeat the pin), clear it once a seen page fully exits the view.
+      const pin = pagePinRef.current;
+      if (pin) {
+        const pvr = pageVrRef.current.get(pin.page) || 0;
+        if (pvr > 0.05) pin.seen = true;
+        else if (pin.seen && pvr === 0) pagePinRef.current = null;
+      }
       if (newVisible.size > 0) {
         setVisiblePages((prev) => new Set([...prev, ...newVisible]));
         // Most-visible wins — no fixed 0.5 gate, which froze currentPage when
         // several pages shared the viewport (zoomed out, short/landscape pages,
         // boundary scroll) and left AI chat context pages behind. 8% hysteresis
-        // stops flip-flopping while parked on a page boundary.
-        const incumbentVr = pageVrRef.current.get(currentPage) || 0;
-        if (mostVisiblePage !== currentPage && maxRatio >= incumbentVr + 0.08) {
+        // stops flip-flopping while parked on a page boundary. A user-intent
+        // pin (tap / explicit jump) outranks geometry entirely while it holds.
+        const incumbentVr = pageVrRef.current.get(cur) || 0;
+        if (!pagePinRef.current && mostVisiblePage !== cur && maxRatio >= incumbentVr + 0.08) {
           setCurrentPage(mostVisiblePage);
         }
       }
@@ -3946,7 +4013,9 @@ Passage:
     });
 
     return () => observer.disconnect();
-  }, [scrollMode, numPages, currentPage]);
+    // currentPage deliberately read via ref — depending on it rebuilt the
+    // observer on every page flip, which tore down observation mid-scroll.
+  }, [scrollMode, numPages]);
 
   // ---- Mobile detection ----
   useEffect(() => {
@@ -3980,6 +4049,9 @@ Passage:
       setTimeout(() => {
         const el = pageItemRefs.current[target - 1];
         if (el) el.scrollIntoView({ behavior: "auto", block: "start" });
+        // Restored position is deliberate — pin it so a short restored page
+        // can't lose currentPage to a taller neighbour before the user scrolls.
+        pagePinRef.current = { page: target, seen: false };
       }, 300);
     }
   }, [docKey, loading]); // eslint-disable-line react-hooks/exhaustive-deps
