@@ -1629,6 +1629,24 @@ model Resource {
   @@index([sourceResourceId])
   @@index([contentHash])
   pageLessons   PageLesson[]
+  textContent  ResourceTextContent?
+}
+
+// ============ SCHOLAR CONTENT INDEX ============
+// Persisted extracted text for content-aware retrieval. Written once per
+// document (deduped by contentHash — campus-shared files extract once);
+// the Scholar agent search ranks against this instead of titles only.
+model ResourceTextContent {
+  resourceId  String   @id
+  resource    Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  contentHash String?
+  text        String   @db.Text
+  pageCount   Int      @default(0)
+  charCount   Int      @default(0)
+  status      String   @default("ready") // ready | empty (scan, no text layer) | failed
+  extractedAt DateTime @default(now())
+
+  @@index([contentHash])
 }
 
 // ============ PAGE TUTOR ============

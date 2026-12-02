@@ -5,6 +5,7 @@ import MarkdownText from "../../components/MarkdownText.jsx";
 import McqCard from "../../components/McqCard.jsx";
 import { parseMcqSegments } from "../../lib/mcqBlocks.js";
 import { callAIMultimodalStream } from "../../lib/aiClient.js";
+import { scholarChat } from "../../lib/scholarApi.js";
 import { extractFileText } from "../../lib/extractFileText.js";
 import { downscaleImage, readFileAsDataUrl } from "../../lib/imageUtils.js";
 import { haptics } from "../../lib/haptics.js";
@@ -70,16 +71,83 @@ const looksLearnable = (q) => {
   return t.length >= 4 && t.length <= 80 && !COMMAND_START.test(t);
 };
 
-const ThinkingBubble = () => {
+// ── Agent material/action cards ───────────────────────────────────────────
+// Rendered inside assistant bubbles when the agent's tools surface real
+// materials or generate content. The whole point of the agentic orb: the
+// answer is never just text when the app has the thing itself.
+const MAT_TYPE_ICON = {
+  mcq: "❓", exam: "📝", pdf: "📄", note: "📓", notes: "📓",
+  flashcard_deck: "🃏", flashcards: "🃏", image: "🖼️", pptx: "📊",
+  docx: "📄", txt: "📄", summary: "📋",
+};
+
+function MaterialCard({ mat, onOpen, onQuiz, onLearn }) {
+  const meta = [
+    mat.courseCode || mat.subject || null,
+    mat.questionCount ? `${mat.questionCount} questions` : null,
+    mat.folderName ? `📁 ${mat.folderName}` : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    <div className="gs-mat-card">
+      <div className="gs-mat-head">
+        <span className="gs-mat-icon">{MAT_TYPE_ICON[mat.contentType] || "📄"}</span>
+        <div className="gs-mat-titlebox">
+          <div className="gs-mat-title">{mat.title}</div>
+          <div className="gs-mat-meta">
+            {mat.mine ? <span className="gs-mat-mine">yours</span> : (mat.ownerName ? <span>{mat.ownerName}</span> : null)}
+            {meta && <span>{mat.mine || mat.ownerName ? ` · ${meta}` : meta}</span>}
+          </div>
+        </div>
+      </div>
+      {mat.matchSnippet && (
+        <div className="gs-mat-snippet">«…{mat.matchSnippet}…»</div>
+      )}
+      <div className="gs-mat-actions">
+        {mat.shareToken && (
+          <button className="gs-mat-btn primary" onClick={() => onOpen(mat)}>Open</button>
+        )}
+        <button className="gs-mat-btn" onClick={() => onQuiz(mat)}>Quiz me</button>
+        <button className="gs-mat-btn" onClick={() => onLearn(mat)}>Learn deeply</button>
+      </div>
+    </div>
+  );
+}
+
+function ActionResultCard({ action, onOpen }) {
+  return (
+    <div className="gs-mat-card gs-action-card">
+      <div className="gs-mat-head">
+        <span className="gs-mat-icon">✨</span>
+        <div className="gs-mat-titlebox">
+          <div className="gs-mat-title">{action.label}</div>
+          <div className="gs-mat-meta">
+            saved to your account{action.resourceTitle ? ` · from "${action.resourceTitle}"` : ""}
+          </div>
+        </div>
+      </div>
+      <div className="gs-mat-actions">
+        <button className="gs-mat-btn primary" onClick={() => onOpen(action)}>
+          {action.kind === "practice_questions" ? "Start practicing" : "Open"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const ThinkingBubble = ({ status }) => {
   const [vi, setVi] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setVi((v) => (v + 1) % THINK_VERBS.length), 1700);
     return () => clearInterval(t);
   }, []);
+  // Live tool status from the agent ("Searching your space…") beats the
+  // rotating placeholder verbs — it's real, and the student learns what the
+  // orb can actually do by watching it work.
+  const label = status || `${THINK_VERBS[vi]}…`;
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--app-dim)", fontSize: 12.5, padding: "8px 4px" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, color: status ? "var(--app-accent)" : "var(--app-dim)", fontSize: 12.5, padding: "8px 4px" }}>
       <span className="gs-typing"><i /><i /><i /></span>
-      {THINK_VERBS[vi]}…
+      {label}
     </div>
   );
 };
@@ -298,12 +366,21 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
   // Typewriter reveal identical to the reader's streamChatAnswer — tokens land
   // instantly but the bubble reveals gradually. `images` are base64 data URLs
   // for the vision call (photo attachments / scanned-doc pages).
-  const streamAnswer = useCallback(async (prompt, history, images) => {
+  //
+  // Two backends share this reveal shell:
+  //   - images present → the vision proxy (glm-flash is text-only)
+  //   - otherwise      → the agentic /scholar/chat endpoint, which can search
+  //     the student's materials, read documents, and generate decks. Its cards
+  //     (materials/actions) collect here and land on the finished message.
+  const [toolStatus, setToolStatus] = useState(null);
+  const streamAnswer = useCallback(async (prompt, history, images, agentPayload) => {
     const session = sessionRef.current;
     const ctl = new AbortController();
     abortRef.current = ctl;
     let target = "";
     let shown = 0;
+    let collected = { materials: [], actions: [] };
+    setToolStatus(null);
     const reveal = setInterval(() => {
       if (session !== sessionRef.current || shown >= target.length) return;
       const lag = target.length - shown;
@@ -316,22 +393,47 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
       });
       scrollBottom();
     }, 24);
-    const finalize = (content) => session === sessionRef.current && setMessages((prev) => {
-      const last = prev[prev.length - 1];
-      if (last?.role === "assistant" && last.streaming) {
-        return [...prev.slice(0, -1), { role: "assistant", content: content || last.content }];
-      }
-      return content ? [...prev, { role: "assistant", content }] : prev;
-    });
-    try {
-      const text = await callAIMultimodalStream(prompt, images?.length ? images : null, history, { provider: "openrouter" }, {
-        signal: ctl.signal,
-        onToken: (raw) => { if (session === sessionRef.current) target = raw; },
+    const finalize = (content) => {
+      setToolStatus(null);
+      return session === sessionRef.current && setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        const cards = (collected.materials.length || collected.actions.length)
+          ? { materials: collected.materials.length ? collected.materials : undefined, actions: collected.actions.length ? collected.actions : undefined }
+          : {};
+        if (last?.role === "assistant" && last.streaming) {
+          return [...prev.slice(0, -1), { role: "assistant", content: content || last.content, ...cards }];
+        }
+        return content ? [...prev, { role: "assistant", content, ...cards }] : prev;
       });
-      clearInterval(reveal);
-      finalize(text || "No response.");
+    };
+    try {
+      if (agentPayload) {
+        // Agent path — server composes the system prompt and student context;
+        // the client sends the bare user message plus rolling history.
+        const result = await scholarChat(agentPayload, {
+          signal: ctl.signal,
+          onToken: (raw) => { if (session === sessionRef.current) { target = raw; setToolStatus(null); } },
+          onStatus: (text) => { if (session === sessionRef.current) setToolStatus(text); },
+          onCards: (evt) => {
+            for (const m of evt.materials || []) {
+              if (!collected.materials.some((x) => x.id === m.id)) collected.materials.push(m);
+            }
+            for (const a of evt.actions || []) collected.actions.push(a);
+          },
+        });
+        clearInterval(reveal);
+        finalize(result.text || "No response.");
+      } else {
+        const text = await callAIMultimodalStream(prompt, images?.length ? images : null, history, { provider: "openrouter" }, {
+          signal: ctl.signal,
+          onToken: (raw) => { if (session === sessionRef.current) target = raw; },
+        });
+        clearInterval(reveal);
+        finalize(text || "No response.");
+      }
     } catch (err) {
       clearInterval(reveal);
+      setToolStatus(null);
       finalize(target || undefined);
       throw err;
     }
@@ -371,9 +473,24 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     else setMood("nod");
     setMirroredEmotion(emo === "concerned" ? "concerned" : null);
     const history = messages.slice(-MAX_HISTORY).map((m) => ({ role: m.role, content: m.content }));
-    const prompt = `${SCHOLAR_SYSTEM}${studyCtx}${docCtx}${imgHint}\n\n---\n\n${content}`;
+    // Vision stays on the old proxy path (glm-flash is text-only). Everything
+    // else goes to the agent — including attached-document text, which rides
+    // inside the message since the agent has no vision but reads text fine.
+    const useAgent = !images.length;
+    let prompt = null;
+    let agentPayload = null;
+    if (useAgent) {
+      const contextLines = studyCtx.replace(/^\n\nSTUDENT CONTEXT:\n?/, "");
+      agentPayload = {
+        message: content + docCtx,
+        history,
+        studentContext: contextLines || undefined,
+      };
+    } else {
+      prompt = `${SCHOLAR_SYSTEM}${studyCtx}${docCtx}${imgHint}\n\n---\n\n${content}`;
+    }
     try {
-      await streamAnswer(prompt, history, images);
+      await streamAnswer(prompt, history, images, agentPayload);
     } catch (err) {
       if (!err.stoppedByUser) {
         setError(err.message || "Something went wrong. Try sending that again.");
@@ -415,6 +532,23 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     ]);
     setTimeout(() => { setOpen(false); onOpenAITutor(topic); }, 650);
   }, [onOpenAITutor]);
+
+  // Card actions — material cards surfaced by the agent's tools.
+  // Open deep-links into the resource viewer (the sheet stays mounted
+  // beneath, so the chat is exactly where the student left it).
+  const openMaterial = useCallback((mat) => {
+    const token = mat.shareToken || mat.token;
+    if (!token) return;
+    haptics.light();
+    window.dispatchEvent(new CustomEvent("sc-open-resource", { detail: { token } }));
+  }, []);
+  const quizMaterial = useCallback((mat) => {
+    haptics.selection();
+    send(`Quiz me on "${mat.title}" — one mcq question at a time. Read the actual document first with read_document so the questions come from its real content, not generic knowledge.`);
+  }, [send]);
+  const learnMaterial = useCallback((mat) => {
+    routeToStudy(mat.title);
+  }, [routeToStudy]);
 
   const stopStream = () => abortRef.current?.abort();
 
@@ -502,7 +636,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     if (done) return;
     const lines = [
       { text: `Hey${userName ? ` ${userName}` : ""} — I'm Scholar, your study buddy ✨`, prompt: null },
-      { text: "Ask me anything — or snap your notes and I'll read them 📷", prompt: null },
+      { text: "Ask me anything — I can search your materials, quiz you, even build decks 🔍", prompt: null },
       { text: "Tap me anytime — I'm always here 💬", prompt: null },
     ];
     const timers = [];
@@ -955,6 +1089,25 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
         .gs-attachopt:hover { background: var(--app-tint-med); }
         .gs-chips::-webkit-scrollbar { display: none; }
         .gs-icobtn:hover { color: var(--app-accent); }
+        /* Agent material/action cards — tappable proof that the answer is
+           grounded in real materials, plus one-tap next steps. */
+        .gs-mat-list { display: flex; flex-direction: column; gap: 7px; margin-top: 9px; }
+        .gs-mat-card { border: 1px solid var(--app-line-strong); border-radius: 12px; padding: 9px 11px; background: var(--app-tint-low, rgba(255,255,255,0.03)); animation: gs-msg-in 0.3s ease; }
+        .gs-action-card { border-color: rgba(245,166,35,0.45); background: rgba(245,166,35,0.07); }
+        .gs-mat-head { display: flex; align-items: flex-start; gap: 8px; }
+        .gs-mat-icon { font-size: 16px; line-height: 1.3; flex-shrink: 0; }
+        .gs-mat-titlebox { min-width: 0; flex: 1; }
+        .gs-mat-title { font-size: 13px; font-weight: 700; color: var(--app-text); line-height: 1.3; overflow-wrap: anywhere; }
+        .gs-mat-meta { font-size: 11px; color: var(--app-dim); margin-top: 1px; }
+        .gs-mat-mine { color: var(--app-accent); font-weight: 700; }
+        .gs-mat-snippet { font-size: 11.5px; font-style: italic; color: var(--app-dim); margin: 6px 0 0 24px; line-height: 1.45; border-left: 2px solid rgba(245,166,35,0.35); padding-left: 7px; }
+        .gs-mat-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+        .gs-mat-btn { border: 1px solid var(--app-line-strong); background: transparent; color: var(--app-text); border-radius: 999px; padding: 4.5px 12px; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: all 0.15s ease; font-family: inherit; }
+        .gs-mat-btn:hover { border-color: rgba(245,166,35,0.6); color: var(--app-accent); }
+        .gs-mat-btn:active { transform: scale(0.95); }
+        .gs-mat-btn.primary { background: var(--app-accent); border-color: var(--app-accent); color: #1a1207; }
+        .gs-mat-btn.primary:hover { filter: brightness(1.1); color: #1a1207; }
+        @media (prefers-reduced-motion: reduce) { .gs-mat-card { animation: none; } }
       `}</style>
 
       {!open && (
@@ -1091,7 +1244,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
               <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                 <span style={{ fontSize: 15, fontWeight: 800, color: "var(--app-text)", letterSpacing: "-0.01em" }}>Scholar</span>
                 <span style={{ fontSize: 10.5, color: loading ? "var(--app-accent)" : "var(--app-dim)", fontWeight: 600 }}>
-                  {loading ? (messages[messages.length - 1]?.streaming ? "Writing…" : "Thinking…") : "Ask me anything — I'll route you right"}
+                  {loading ? (messages[messages.length - 1]?.streaming ? "Writing…" : (toolStatus || "Thinking…")) : "Ask me anything — or ask what's in your space"}
                 </span>
               </span>
               <span style={{ display: "flex", alignItems: "center", gap: 4, marginLeft: "auto" }}>
@@ -1243,6 +1396,20 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                         }
                         return <MarkdownText key={j} theme={theme}>{seg.text}</MarkdownText>;
                       })}
+                      {msg.materials?.length > 0 && (
+                        <div className="gs-mat-list">
+                          {msg.materials.map((mat) => (
+                            <MaterialCard key={mat.id} mat={mat} onOpen={openMaterial} onQuiz={quizMaterial} onLearn={learnMaterial} />
+                          ))}
+                        </div>
+                      )}
+                      {msg.actions?.length > 0 && (
+                        <div className="gs-mat-list">
+                          {msg.actions.map((action, k) => (
+                            <ActionResultCard key={k} action={action} onOpen={openMaterial} />
+                          ))}
+                        </div>
+                      )}
                       {msg.streaming && <span style={s.streamCursor} />}
                       {!msg.streaming && (
                         <div style={s.msgActions}>
@@ -1261,7 +1428,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                 </div>
               ))}
 
-              {loading && !messages[messages.length - 1]?.streaming && <ThinkingBubble />}
+              {loading && !messages[messages.length - 1]?.streaming && <ThinkingBubble status={toolStatus} />}
               {error && (
                 <div style={{
                   margin: "4px 0 8px", padding: "11px 13px", borderRadius: 13,
