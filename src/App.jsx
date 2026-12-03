@@ -125,6 +125,7 @@ import { AchievementNotification } from "./features/AchievementNotification";
 const ResearchHub = lazyWithRetry(() => import("./features/research-hub/ResearchHub"));
 
 const ResourceViewer = lazyWithRetry(() => import("./features/ResourceViewer"));
+const SharedResourceView = lazyWithRetry(() => import("./features/SharedResourceView"));
 const TeacherResourcesHub = lazyWithRetry(() => import("./features/TeacherResourcesHub"));
 const LecturerInsights = lazyWithRetry(() => import("./features/LecturerInsights"));
 const AdminDashboard = lazyWithRetry(() => import("./features/AdminDashboard"));
@@ -675,6 +676,20 @@ function App() {
     window.addEventListener("sc-open-resource", consume);
     return () => window.removeEventListener("sc-open-resource", consume);
   }, [tab]);
+
+  // Practice cards in the Scholar orb open the document's real practice menu —
+  // the same PracticeSheet My Space uses, hosted by SharedResourceView inside
+  // the same full-screen portal as the reader overlay.
+  const [homePracticeToken, setHomePracticeToken] = useState(null);
+  useEffect(() => {
+    const consume = (e) => {
+      const token = e?.detail?.token;
+      if (!token) return;
+      setHomePracticeToken(token);
+    };
+    window.addEventListener("sc-open-practice", consume);
+    return () => window.removeEventListener("sc-open-practice", consume);
+  }, []);
 
   // Listen for "Start Studying" from embedded roadmap in Research Hub folders
   useEffect(() => {
@@ -8620,6 +8635,21 @@ function App() {
 
 
 
+      )}
+
+      {homePracticeToken && createPortal(
+        <div style={{ position: "fixed", inset: 0, zIndex: 9999, background: "var(--app-bg)", display: "flex", flexDirection: "column", overflowY: "auto" }}>
+          <ErrorBoundary>
+            <Suspense fallback={<TabSkeleton />}>
+              <SharedResourceView
+                tokenOverride={homePracticeToken}
+                initialSheetOpen
+                onBack={() => setHomePracticeToken(null)}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </div>,
+        document.body
       )}
 
       {homeViewerToken && createPortal(

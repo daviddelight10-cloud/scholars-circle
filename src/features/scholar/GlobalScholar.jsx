@@ -507,31 +507,11 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
   const handleSubmit = useCallback((text) => {
     const trimmed = (text || "").trim();
     if ((!trimmed && !attach) || loading) return;
-    if (onOpenAITutor && trimmed && TUTOR_INTENT.test(trimmed)) {
-      const topic = extractTopic(trimmed) || trimmed;
-      setMessages((prev) => [
-        ...prev,
-        { role: "user", content: trimmed },
-        { role: "assistant", content: `That deserves a real lesson — opening **Guided Study** for *${topic}*. I'll walk you through it step by step, with quick checks along the way…` },
-      ]);
-      setInput("");
-      setTimeout(() => { setOpen(false); onOpenAITutor(topic); }, 650);
-      return;
-    }
+    // No intent hijacks — every message goes to the agent. The orb teaches,
+    // quizzes and reads documents in-chat; routing out was the pre-agentic crutch.
     send(trimmed);
   }, [loading, attach, onOpenAITutor, send]);
 
-  // "Learn this deeply" chip — same flow as the teach-me intent: confirm,
-  // close, launch Guided Study on the extracted topic.
-  const routeToStudy = useCallback((topic) => {
-    haptics.selection();
-    setMessages((prev) => [
-      ...prev,
-      { role: "user", content: `Learn "${topic}" deeply` },
-      { role: "assistant", content: `Good choice — opening **Guided Study** for *${topic}*. Step by step, with quick checks along the way…` },
-    ]);
-    setTimeout(() => { setOpen(false); onOpenAITutor(topic); }, 650);
-  }, [onOpenAITutor]);
 
   // Card actions — material cards surfaced by the agent's tools.
   // Open deep-links into the resource viewer (the sheet stays mounted
@@ -547,9 +527,10 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
   // by PdfReader on mount.
   const practiceMaterial = useCallback((mat) => {
     haptics.selection();
-    try { sessionStorage.setItem("sc_reader_intro", "practice"); } catch {}
-    openMaterial(mat);
-  }, [openMaterial]);
+    const token = mat.shareToken || mat.token;
+    if (!token) return;
+    window.dispatchEvent(new CustomEvent("sc-open-practice", { detail: { token } }));
+  }, []);
   // Quiz me — reuse what already exists: if this document's practice deck
   // has questions, open the deck instead of regenerating in chat. Only an
   // empty deck falls back to chat-side generation.
@@ -829,17 +810,9 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
       }
       return QUIZ_NEXT_CHIPS;
     }
-    const lastA = [...messages].reverse().find((m) => m.role === "assistant");
-    if (lastA?.content?.includes("Guided Study")) return [];
-    const lastUser = [...messages].reverse().find((m) => m.role === "user");
-    if (!lastUser || lastUser.images || lastUser.docName || !onOpenAITutor) return [];
-    if (!looksLearnable(lastUser.content)) return [];
-    const topic = deepTopic(lastUser.content);
-    if (topic.length < 3) return [];
-    return [{
-      label: `📚 Learn "${topic.length > 28 ? `${topic.slice(0, 26)}…` : topic}" deeply`,
-      route: topic,
-    }];
+    // No "learn deeply" escape chip — the answer stands on its own, with the
+    // model's in-chat next step as the only follow-up.
+    return [];
   }, [lastIsQuiz, messages, onOpenAITutor, wrongStreak]);
   const showChips = messages.length > 0 && !loading && !messages[messages.length - 1]?.streaming;
 
@@ -1468,7 +1441,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
             {showChips && (
               <div style={s.chipsRow} className="gs-chips">
                 {chipsToShow.map((chip) => (
-                  <button key={chip.label} style={s.chip} className="gs-chip" onClick={() => (chip.route ? routeToStudy(chip.route) : send(chip.prompt))}>
+                  <button key={chip.label} style={s.chip} className="gs-chip" onClick={() => send(chip.prompt)}>
                     {chip.label}
                   </button>
                 ))}

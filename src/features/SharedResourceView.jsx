@@ -59,8 +59,9 @@ const isAiSummaryItem = (r) =>
  * practice sheet, with a "Save to my space" CTA. The viewer itself stays
  * ResourceViewer, rendered inline like the folder view does.
  */
-export default function SharedResourceView() {
-  const { token } = useParams();
+export default function SharedResourceView({ tokenOverride, initialSheetOpen = false, onBack } = {}) {
+  const params = useParams();
+  const token = tokenOverride || params.token;
   const navigate = useNavigate();
   const location = useLocation();
   const [resource, setResource] = useState(null);
@@ -84,7 +85,7 @@ export default function SharedResourceView() {
   const [bookmarked, setBookmarked] = useState(false);
   const [savedFolderId, setSavedFolderId] = useState(null);
   const [bookmarkBusy, setBookmarkBusy] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(initialSheetOpen);
   const [goingLive, setGoingLive] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [saveSheetOpen, setSaveSheetOpen] = useState(false);
@@ -127,9 +128,10 @@ export default function SharedResourceView() {
   // is /app for members and the landing page for guests, never the bare
   // /resources route that strands users outside the shell.
   const goBack = useCallback(() => {
+    if (onBack) { onBack(); return; }
     if (location.key !== "default") navigate(-1);
     else navigate(isAuthenticated ? "/app" : "/");
-  }, [location.key, navigate, isAuthenticated]);
+  }, [onBack, location.key, navigate, isAuthenticated]);
 
   // Deep-link into the app's research-hub tab — with the space open when we
   // know it — instead of the standalone /resources mount of ResearchHub.
