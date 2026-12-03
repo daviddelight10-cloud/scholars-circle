@@ -28,7 +28,19 @@ import {
   listFolderDocuments,
   readDocumentText,
   getStudyStatus,
+  searchCourseContent,
+  findPdfByRef,
+  pastQuestions,
 } from "../lib/scholarRetrieval.js";
+import {
+  buildStudentContext,
+  loadChat,
+  saveChat,
+  loadMemory,
+  saveStyle,
+  wipeMemory,
+  noteTurn,
+} from "../lib/scholarMemory.js";
 
 const router = express.Router();
 
@@ -128,12 +140,52 @@ const TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "search_course_content",
+      description: "Search inside the generated Doc Tutor courses (chapters with simple explanations, memory hooks, exam traps, clinical vignettes). Use when the student asks about a topic that a course may already teach well, or wants to revise from a course. Returns chapter titles, page ranges and excerpts — cite them as 'chapter X, p.Y'.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string", description: "Topic terms plus synonyms" } },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "open_course",
+      description: "Offer the student a guided Doc Tutor course for one of their PDFs: shows a card that opens the document straight into 'Teach me this document'. Use when they want to learn a whole document properly. Does not generate anything by itself.",
+      parameters: {
+        type: "object",
+        properties: { ref: { type: "string", description: "Document title (or part of it) or resource id" } },
+        required: ["ref"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "past_questions",
+      description: "Fetch real past-exam style MCQs from the question bank by topic and optionally year, prioritising ones the student hasn't seen or has missed. Use for 'past questions on X', exam practice, or drilling a weak topic. Present them ONE AT A TIME as mcq blocks and mention the year.",
+      parameters: {
+        type: "object",
+        properties: {
+          topic: { type: "string", description: "Topic or subject terms" },
+          year: { type: "number", description: "Optional exam year" },
+          count: { type: "number", description: "How many to fetch (1-8, default 5)" },
+        },
+        required: ["topic"],
+      },
+    },
+  },
 ];
 
 // ── System prompt ─────────────────────────────────────────────────────────
 const AGENT_SYSTEM = `You are Scholar — the study assistant inside the Scholars' Circle app, chatting with a student.
 
-RULE: Start your reply with the answer itself — NO preamble, NO "this is about...", NO compliments, NO self-introduction repeats.
+RULE: No preamble, NO "this is about...", NO compliments, NO self-introduction repeats. (How to open — answer-first or guided — is set by the mode below.)
 
 You have TOOLS that connect you to the student's real account. Use them:
 - Questions about their materials, space, folders, or documents → search/list/read tools, ALWAYS. Never guess or invent what they have — if you haven't looked, you don't know.
@@ -168,6 +220,39 @@ Rules: "answer" is the 0-based index of the correct option. One question per rep
 STUDENT CONTEXT (when present below): live facts about the student — due flashcards, upcoming exams, weak subjects. Use them to personalize, but don't recite the list unprompted.
 
 Today's date: ${new Date().toISOString().slice(0, 10)}.`;
+
+// ── Prompt layers added per request ───────────────────────────────────────
+const NIGERIA_BLOCK = `
+NIGERIAN CONTEXT: Your students are mostly in Nigerian universities (many in medicine, nursing, pharmacy and other health courses; others in general degrees). Where it genuinely helps, ground answers locally: Nigerian disease burden (malaria, sickle cell disease, typhoid, TB, HIV, Lassa fever, hypertension, pre-eclampsia/PPH, road-traffic injuries), drug brand names common in Nigeria (e.g. Coartem/Lonart/Amatem for artemether-lumefantrine, Flagyl for metronidazole, Augmentin, Ciprotab), and what is realistically available in a Nigerian ward or PHC. Exams are often called First/Second/Third MB, professional exams, or semester exams with OSCEs — frame exam tips for that. If you are not sure about a national guideline or local detail, SAY you are not sure and tell them to verify with their lecturer or the current national guideline — never invent one.
+STUDY-AID STANCE: You are a study aid, not clinical decision support. Never advise on a real patient's treatment or the student's own medication; for doses always add that they should confirm against their pharmacology text or the national formulary. Never state a dose you are not confident about.`;
+
+const PROVENANCE_BLOCK = `
+PROVENANCE (every substantive knowledge answer): end with ONE short source line so the student knows how far to trust it:
+• You used their notes or a course → "📎 From your notes: <exact title>, p.<page>" (only pages you actually saw).
+• You answered from general medical/academic knowledge → "🌐 General knowledge — check it against your lecturer's notes."
+• You are unsure or the topic is contested/guideline-dependent → "⚠️ I'm not fully certain — verify before you rely on this."
+Skip the line for greetings, quizzes, and tool-only replies. Put it before the next-step offer.`;
+
+const MODE_BLOCKS = {
+  quick: `
+ANSWER MODE: Lead with the answer, then at most a brief why.`,
+  tutor: `
+TUTOR MODE (the student chose to be taught, not told): do NOT dump the full answer first. Run this ladder, one rung per reply:
+1. Ask ONE short question to find what they already know (skip if they've shown it).
+2. Give a hint or a simpler analogy, then let them try.
+3. Only if they're stuck or wrong twice, explain it plainly, then check understanding with one mcq block.
+Keep replies short. Praise correct reasoning specifically. If they say "just tell me", comply and then quiz them once.`,
+  auto: `
+ANSWER vs TEACH: For lookups, definitions and quick questions, lead with the answer. If the student says they don't understand, is confused, asks to be taught, or wants a whole topic learned from scratch, switch to teaching: ask what they already know, build up in small steps with an analogy, and check with one mcq block before moving on.`,
+};
+
+function buildSystem({ mode, dataSaver, pidgin, context }) {
+  let sys = AGENT_SYSTEM + NIGERIA_BLOCK + PROVENANCE_BLOCK + (MODE_BLOCKS[mode] || MODE_BLOCKS.auto);
+  if (dataSaver) sys += "\nDATA SAVER: the student has limited mobile data. Keep replies under ~120 words, no layout blocks except mcq, no decorative emojis.";
+  if (pidgin) sys += "\nTONE: the student likes explanations in light Nigerian Pidgin mixed with clear English. Keep every medical/technical term in standard English; use Pidgin only for the connecting explanation. Stay respectful and accurate.";
+  if (context) sys += `\n\nSTUDENT CONTEXT (server-verified facts; personalise with it, never recite it unprompted):\n${context}`;
+  return sys;
+}
 
 // ── OpenRouter streaming call with tool-call accumulation ─────────────────
 async function callModelStream({ messages, tools, onToken, signal }) {
@@ -488,6 +573,65 @@ async function executeTool(user, name, args, emit) {
       });
       return { created: mcqData.length, title, note: "Saved as a private practice material linked to the document." };
     }
+    case "search_course_content": {
+      emit({ type: "status", text: `Checking the courses for "${String(args.query || "").slice(0, 40)}"…` });
+      const { results } = await searchCourseContent(userId, args.query || "");
+      if (results.length) {
+        emit({
+          type: "cards",
+          actions: results.slice(0, 2).map((r) => ({
+            kind: "open_course",
+            label: `Open "${r.chapterTitle}"`,
+            resourceId: r.resourceId,
+            shareToken: r.shareToken,
+            resourceTitle: r.courseTitle,
+            chapter: r.chapterIdx + 1,
+          })),
+        });
+      }
+      return {
+        found: results.length,
+        results: results.map((r) => ({
+          course: r.courseTitle, chapter: r.chapterIdx + 1, chapterTitle: r.chapterTitle,
+          pages: r.pages, excerpt: r.excerpt, keyPoints: r.keyPoints,
+        })),
+        note: results.length
+          ? "Teach from these excerpts and cite 'chapter N, p.X'. The student sees an Open card for the course."
+          : "No generated course covers this yet. Answer from general knowledge (label it) or suggest 'Teach me this document' on a relevant PDF.",
+      };
+    }
+    case "open_course": {
+      emit({ type: "status", text: `Finding "${String(args.ref || "").slice(0, 30)}"…` });
+      const doc = await findPdfByRef(userId, args.ref || "");
+      if (!doc) return { error: `No PDF matching "${args.ref}" in your visible materials.` };
+      if (doc.contentType !== "pdf") return { error: `"${doc.title}" isn't a PDF — the guided course works on PDF documents.` };
+      const resource = await prisma.resource.findUnique({ where: { id: doc.id }, select: { contentHash: true } });
+      const cached = resource?.contentHash
+        ? await prisma.docCourse.findFirst({ where: { contentHash: resource.contentHash, hidden: false, status: { in: ["ready", "partial", "generating"] } }, select: { id: true } })
+        : null;
+      emit({
+        type: "cards",
+        actions: [{
+          kind: "open_course",
+          label: cached ? "Open the guided course" : "Start the guided course",
+          resourceId: doc.id,
+          shareToken: doc.shareToken,
+          resourceTitle: doc.title,
+        }],
+      });
+      return { document: doc.title, courseAlreadyBuilt: !!cached, note: "A card now lets the student open it straight into the course." };
+    }
+    case "past_questions": {
+      emit({ type: "status", text: `Pulling past questions on "${String(args.topic || "").slice(0, 40)}"…` });
+      const count = Math.max(1, Math.min(8, Number(args.count) || 5));
+      const { results } = await pastQuestions(userId, args.topic || "", { year: args.year, limit: count });
+      if (!results.length) return { found: 0, note: "The question bank has nothing on that. Say so and offer to generate practice questions from their notes instead." };
+      return {
+        found: results.length,
+        questions: results,
+        note: "Present ONE at a time as an mcq block (answer = 0-based index shown in 'answer'). Mention the year if present. Never reveal the answer before they pick.",
+      };
+    }
     default:
       return { error: `Unknown tool "${name}"` };
   }
@@ -495,7 +639,7 @@ async function executeTool(user, name, args, emit) {
 
 // ── The endpoint ──────────────────────────────────────────────────────────
 router.post("/chat", requireAuth, aiRateLimit, async (req, res) => {
-  const { message, history, studentContext } = req.body || {};
+  const { message, history, mood, tutorMode, dataSaver, partial } = req.body || {};
   if (!message || typeof message !== "string" || !message.trim()) {
     return res.status(400).json({ error: "Message is required" });
   }
@@ -525,7 +669,15 @@ router.post("/chat", requireAuth, aiRateLimit, async (req, res) => {
   req.on("close", () => { clientGone = true; clientCloseCtl.abort(); });
 
   try {
-    const system = AGENT_SYSTEM + (studentContext ? `\n\nSTUDENT CONTEXT:\n${studentContext}` : "");
+    // Context is built here from the database — never from client-supplied text.
+    const ctx = await buildStudentContext(req.user.sub, { clientMood: typeof mood === "string" ? mood : null }).catch(() => ({ text: "", style: {} }));
+    const mode = ["quick", "tutor", "auto"].includes(tutorMode) ? tutorMode : (ctx.style?.tutorMode || "auto");
+    const system = buildSystem({
+      mode,
+      dataSaver: dataSaver === true || ctx.style?.dataSaver === true,
+      pidgin: ctx.style?.tone === "pidgin",
+      context: ctx.text,
+    });
     const messages = [{ role: "system", content: system }];
     for (const m of (Array.isArray(history) ? history : []).slice(-10)) {
       if (!m || typeof m.content !== "string") continue;
@@ -534,6 +686,13 @@ router.post("/chat", requireAuth, aiRateLimit, async (req, res) => {
       }
     }
     messages.push({ role: "user", content: message.slice(0, 4000) });
+    // Resume after a dropped connection: the client sends the text it already
+    // showed; the model continues from it instead of restarting the answer.
+    const resumed = typeof partial === "string" && partial.trim().length > 20;
+    if (resumed) {
+      messages.push({ role: "assistant", content: partial.slice(0, 6000) });
+      messages.push({ role: "user", content: "Your previous reply was cut off by a network drop. Continue EXACTLY where you stopped — do not repeat anything already written, and do not apologise." });
+    }
 
     let finalText = "";
     let hops = 0;
@@ -598,12 +757,77 @@ router.post("/chat", requireAuth, aiRateLimit, async (req, res) => {
     }
     logSecurityEvent(req.user.sub, "scholar_chat", { hops, length: finalText.length }, req);
     emit({ type: "done" });
-    return res.end();
+    res.end();
+    // Memory upkeep happens after the response is closed — never adds latency.
+    if (!resumed) {
+      const recent = [...(Array.isArray(history) ? history : []).slice(-6), { role: "user", content: message }, { role: "assistant", content: finalText }];
+      noteTurn(req.user.sub, recent).catch((e) => console.warn("[scholar] memory refresh failed:", e.message));
+    }
+    return;
   } catch (err) {
     console.error("[scholar] chat error:", err.message);
     emit({ type: "error", message: err.name === "AbortError" ? "The response timed out — try a shorter question." : "Something went wrong. Try sending that again." });
     return res.end();
   }
+});
+
+// ── Persistence, memory and feedback endpoints ────────────────────────────
+// Conversation survives closing the orb (and switching devices).
+router.get("/chat-history", requireAuth, async (req, res) => {
+  try { res.json({ messages: await loadChat(req.user.sub) }); }
+  catch { res.status(500).json({ error: "Failed to load conversation" }); }
+});
+
+router.put("/chat-history", requireAuth, async (req, res) => {
+  try {
+    const n = await saveChat(req.user.sub, req.body?.messages);
+    res.json({ saved: n });
+  } catch { res.status(500).json({ error: "Failed to save conversation" }); }
+});
+
+// What Scholar remembers — visible and deletable, by design.
+router.get("/memory", requireAuth, async (req, res) => {
+  try {
+    const m = await loadMemory(req.user.sub);
+    res.json({ summary: m.summary, style: m.style });
+  } catch { res.status(500).json({ error: "Failed to load memory" }); }
+});
+
+router.put("/memory/style", requireAuth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const patch = {};
+    if (["standard", "pidgin"].includes(b.tone)) patch.tone = b.tone;
+    if (["auto", "tutor", "quick"].includes(b.tutorMode)) patch.tutorMode = b.tutorMode;
+    if (typeof b.dataSaver === "boolean") patch.dataSaver = b.dataSaver;
+    if (!Object.keys(patch).length) return res.status(400).json({ error: "Nothing to update" });
+    res.json({ style: await saveStyle(req.user.sub, patch) });
+  } catch { res.status(500).json({ error: "Failed to save preferences" }); }
+});
+
+router.delete("/memory", requireAuth, async (req, res) => {
+  try {
+    await wipeMemory(req.user.sub);
+    res.json({ ok: true });
+  } catch { res.status(500).json({ error: "Failed to clear memory" }); }
+});
+
+// Thumbs on answers — the only quality signal the orb has.
+router.post("/feedback", requireAuth, async (req, res) => {
+  try {
+    const rating = Number(req.body?.rating) > 0 ? 1 : -1;
+    const reason = ["wrong", "unclear", "other"].includes(req.body?.reason) ? req.body.reason : null;
+    await prisma.scholarFeedback.create({
+      data: {
+        userId: req.user.sub,
+        rating,
+        reason,
+        question: String(req.body?.question || "").slice(0, 2000),
+        answer: String(req.body?.answer || "").slice(0, 6000),
+      },
+    });
+    res.status(201).json({ ok: true });
+  } catch { res.status(500).json({ error: "Failed to save feedback" }); }
 });
 
 export default router;

@@ -11,7 +11,7 @@
 
 import { API_BASE } from "./constants.js";
 
-export async function scholarChat({ message, history, studentContext }, { onToken, onStatus, onCards, signal } = {}) {
+export async function scholarChat({ message, history, mood, tutorMode, dataSaver, partial }, { onToken, onStatus, onCards, signal } = {}) {
   const authData = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}");
   const token = authData.authToken;
   const headers = { "Content-Type": "application/json" };
@@ -23,6 +23,12 @@ export async function scholarChat({ message, history, studentContext }, { onToke
     if (signal.aborted) ctl.abort(signal.reason);
     else signal.addEventListener("abort", () => ctl.abort(signal.reason), { once: true });
   }
+  const dropped = (partialText) => {
+    const e = new Error("Connection dropped mid-answer.");
+    e.dropped = true;
+    e.partial = partialText;
+    return e;
+  };
   const stoppedError = () => {
     const e = new Error("Generation stopped.");
     e.stoppedByUser = true;
@@ -35,7 +41,7 @@ export async function scholarChat({ message, history, studentContext }, { onToke
       method: "POST",
       headers,
       credentials: "include",
-      body: JSON.stringify({ message, history, studentContext }),
+      body: JSON.stringify({ message, history, mood, tutorMode, dataSaver, partial }),
       signal: ctl.signal,
     });
   } catch (netErr) {
@@ -69,6 +75,7 @@ export async function scholarChat({ message, history, studentContext }, { onToke
   const actions = [];
   const seenMaterialIds = new Set();
   let failed = null;
+  let sawDone = false;
 
   try {
     for (;;) {
@@ -99,6 +106,8 @@ export async function scholarChat({ message, history, studentContext }, { onToke
             }
             for (const a of evt.actions || []) actions.push(a);
             onCards?.(evt);
+          } else if (evt.type === "done") {
+            sawDone = true;
           } else if (evt.type === "error") {
             failed = new Error(evt.message || "Scholar stream failed.");
           }
@@ -110,12 +119,34 @@ export async function scholarChat({ message, history, studentContext }, { onToke
     clearTimeout(timeout);
     if (signal?.aborted) throw stoppedError();
     if (streamErr === failed) throw streamErr;
+    // Connection died mid-answer (tunnel, lift, network switch) — hand back
+    // what we have so the caller can offer a seamless resume.
+    if (raw.length > 20) throw dropped(raw);
     if (streamErr.name === "AbortError" || streamErr.name === "TimeoutError") {
       throw new Error("Scholar timed out. Please try again.");
     }
     throw streamErr;
   }
   clearTimeout(timeout);
+  if (!sawDone && raw.length > 20) throw dropped(raw);
   if (!raw && !materials.length && !actions.length) throw new Error("Scholar returned an empty response.");
   return { text: raw, materials, actions };
 }
+
+// ── Persistence, memory, feedback ─────────────────────────────────────────
+async function call(path, { method = "GET", body } = {}) {
+  const authData = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}");
+  const headers = { "Content-Type": "application/json" };
+  if (authData.authToken) headers["Authorization"] = `Bearer ${authData.authToken}`;
+  const res = await fetch(`${API_BASE}/scholar${path}`, { method, headers, credentials: "include", body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  return data;
+}
+
+export const loadChatHistory = () => call("/chat-history").then((d) => d.messages || []);
+export const saveChatHistory = (messages) => call("/chat-history", { method: "PUT", body: { messages } });
+export const getScholarMemory = () => call("/memory");
+export const setScholarStyle = (patch) => call("/memory/style", { method: "PUT", body: patch });
+export const forgetScholarMemory = () => call("/memory", { method: "DELETE" });
+export const sendScholarFeedback = (payload) => call("/feedback", { method: "POST", body: payload });

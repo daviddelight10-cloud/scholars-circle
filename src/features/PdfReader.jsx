@@ -2331,6 +2331,13 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
       const t = setTimeout(() => setAskNudge(false), 7000);
       return () => clearTimeout(t);
     }
+    else if (intro === "course") {
+      // Orb "Open course" card — land straight in the Doc Tutor (cached
+      // courses load instantly; otherwise it starts building).
+      openStudyTools();
+      setStudyView("lesson");
+      docTutor.start();
+    }
     else if (intro === "chat") openChatDirect();
     else if (intro === "lecture") {
       // Practice sheet "Smart Lecture" — coachmark intro: three slides talk

@@ -166,6 +166,9 @@ model User {
   pageLessonEvents PageLessonEvent[]
 
   docCourseEvents DocCourseEvent[]
+  scholarMemory ScholarMemory?
+  scholarChat ScholarChat?
+  scholarFeedback ScholarFeedback[]
 
   documentDownloads DocumentDownload[]
 
@@ -2905,4 +2908,38 @@ model ArenaNotice {
   createdAt DateTime  @default(now())
 
   @@index([userId, readAt, createdAt])
+}
+
+
+// ============ SCHOLAR ORB — memory, persisted chat, answer feedback ============
+model ScholarMemory {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  summary   String   @default("")      // rolling "what I know about this student"
+  style     Json?                      // { tone, pidgin, tutorMode, dataSaver }
+  turns     Int      @default(0)       // user turns since last summary refresh
+  updatedAt DateTime @updatedAt
+}
+
+model ScholarChat {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  Json     @default("[]")    // last N { role, content, materials?, actions? }
+  updatedAt DateTime @updatedAt
+}
+
+model ScholarFeedback {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rating    Int      // 1 = helpful, -1 = not helpful
+  reason    String?  // wrong | unclear | other
+  question  String   @default("")
+  answer    String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([rating, createdAt])
 }

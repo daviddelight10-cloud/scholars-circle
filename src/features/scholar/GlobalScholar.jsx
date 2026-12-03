@@ -5,7 +5,7 @@ import MarkdownText from "../../components/MarkdownText.jsx";
 import McqCard from "../../components/McqCard.jsx";
 import { parseMcqSegments } from "../../lib/mcqBlocks.js";
 import { callAIMultimodalStream } from "../../lib/aiClient.js";
-import { scholarChat } from "../../lib/scholarApi.js";
+import { scholarChat, loadChatHistory, saveChatHistory, getScholarMemory, setScholarStyle, forgetScholarMemory, sendScholarFeedback } from "../../lib/scholarApi.js";
 import { extractFileText } from "../../lib/extractFileText.js";
 import { downscaleImage, readFileAsDataUrl } from "../../lib/imageUtils.js";
 import { haptics } from "../../lib/haptics.js";
@@ -121,13 +121,15 @@ function ActionResultCard({ action, onOpen }) {
         <div className="gs-mat-titlebox">
           <div className="gs-mat-title">{action.label}</div>
           <div className="gs-mat-meta">
-            saved to your account{action.resourceTitle ? ` · from "${action.resourceTitle}"` : ""}
+            {action.kind === "open_course"
+              ? `guided course${action.chapter ? ` · chapter ${action.chapter}` : ""}${action.resourceTitle ? ` · ${action.resourceTitle}` : ""}`
+              : `saved to your account${action.resourceTitle ? ` · from "${action.resourceTitle}"` : ""}`}
           </div>
         </div>
       </div>
       <div className="gs-mat-actions">
         <button className="gs-mat-btn primary" onClick={() => onOpen(action)}>
-          {action.kind === "practice_questions" ? "Start practicing" : "Open"}
+          {action.kind === "practice_questions" ? "Start practicing" : action.kind === "open_course" ? "Open course" : "Open"}
         </button>
       </div>
     </div>
@@ -208,6 +210,14 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
   const [quizStats, setQuizStats] = useState({ answered: 0, correct: 0 });
   const [copiedIdx, setCopiedIdx] = useState(-1);
   const [confirmClear, setConfirmClear] = useState(false);
+  // Teaching/data preferences — instant from localStorage, reconciled with the
+  // server (which also holds tone) the first time the orb opens.
+  const [tutorMode, setTutorMode] = useState(() => { try { return localStorage.getItem("sc_orb_mode") || "auto"; } catch { return "auto"; } });
+  const [dataSaver, setDataSaver] = useState(() => { try { return localStorage.getItem("sc_orb_datasaver") === "1"; } catch { return false; } });
+  const [tone, setTone] = useState("standard");
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [memoryText, setMemoryText] = useState("");
+  const histLoadedRef = useRef(false);
   const [seen, setSeen] = useState(() => {
     try { return !!localStorage.getItem(SEEN_KEY); } catch { return true; }
   });
@@ -373,12 +383,12 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
   //     the student's materials, read documents, and generate decks. Its cards
   //     (materials/actions) collect here and land on the finished message.
   const [toolStatus, setToolStatus] = useState(null);
-  const streamAnswer = useCallback(async (prompt, history, images, agentPayload) => {
+  const streamAnswer = useCallback(async (prompt, history, images, agentPayload, prefix = "") => {
     const session = sessionRef.current;
     const ctl = new AbortController();
     abortRef.current = ctl;
-    let target = "";
-    let shown = 0;
+    let target = prefix;
+    let shown = prefix.length;
     let collected = { materials: [], actions: [] };
     setToolStatus(null);
     const reveal = setInterval(() => {
@@ -412,7 +422,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
         // the client sends the bare user message plus rolling history.
         const result = await scholarChat(agentPayload, {
           signal: ctl.signal,
-          onToken: (raw) => { if (session === sessionRef.current) { target = raw; setToolStatus(null); } },
+          onToken: (raw) => { if (session === sessionRef.current) { target = prefix + raw; setToolStatus(null); } },
           onStatus: (text) => { if (session === sessionRef.current) setToolStatus(text); },
           onCards: (evt) => {
             for (const m of evt.materials || []) {
@@ -434,7 +444,14 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     } catch (err) {
       clearInterval(reveal);
       setToolStatus(null);
-      finalize(target || undefined);
+      const kept = err.dropped ? prefix + err.partial : target;
+      finalize(kept || undefined);
+      if (err.dropped) {
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
+          return last?.role === "assistant" ? [...prev.slice(0, -1), { ...last, content: kept, interrupted: true }] : prev;
+        });
+      }
       throw err;
     }
   }, [scrollBottom]);
@@ -480,11 +497,14 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     let prompt = null;
     let agentPayload = null;
     if (useAgent) {
-      const contextLines = studyCtx.replace(/^\n\nSTUDENT CONTEXT:\n?/, "");
+      // The server builds the student context itself from the database —
+      // the client only passes preferences and the mood it already showed.
       agentPayload = {
         message: content + docCtx,
         history,
-        studentContext: contextLines || undefined,
+        mood: moodToday || undefined,
+        tutorMode,
+        dataSaver,
       };
     } else {
       prompt = `${SCHOLAR_SYSTEM}${studyCtx}${docCtx}${imgHint}\n\n---\n\n${content}`;
@@ -492,7 +512,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     try {
       await streamAnswer(prompt, history, images, agentPayload);
     } catch (err) {
-      if (!err.stoppedByUser) {
+      if (!err.stoppedByUser && !err.dropped) {
         setError(err.message || "Something went wrong. Try sending that again.");
         setMood("oops");
         haptics.error();
@@ -500,7 +520,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     } finally {
       setLoading(false);
     }
-  }, [loading, messages, studyCtx, attach, streamAnswer]);
+  }, [loading, messages, studyCtx, attach, streamAnswer, moodToday, tutorMode, dataSaver]);
 
   // Typed input only — a "teach me X" question wants the full AI Tutor with
   // the topic prefilled, not a chat bubble. Card/chip prompts skip this.
@@ -599,6 +619,91 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     setError(null);
     setConfirmClear(false);
   };
+
+  // Pick up an answer the network cut off — the server continues from the
+  // text already on screen instead of regenerating (and re-billing) it.
+  const resumeAnswer = useCallback(async () => {
+    if (loading) return;
+    const last = messages[messages.length - 1];
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (!last || last.role !== "assistant" || !lastUser) return;
+    const prefix = last.content;
+    const history = messages.slice(0, -2).slice(-MAX_HISTORY).map((m) => ({ role: m.role, content: m.content }));
+    setMessages((prev) => [...prev.slice(0, -1), { ...last, interrupted: false, streaming: true }]);
+    setLoading(true);
+    setError(null);
+    try {
+      await streamAnswer(null, history, [], { message: lastUser.content, history, mood: moodToday || undefined, tutorMode, dataSaver, partial: prefix }, prefix);
+    } catch (err) {
+      if (!err.stoppedByUser && !err.dropped) setError(err.message || "Couldn't continue that answer.");
+    } finally {
+      setLoading(false);
+    }
+  }, [loading, messages, streamAnswer, moodToday, tutorMode, dataSaver]);
+
+  // Thumbs on answers — the only quality signal the orb has.
+  const giveFeedback = useCallback((idx, rating) => {
+    const msg = messages[idx];
+    if (!msg || msg.fb) return;
+    haptics.selection();
+    const question = [...messages.slice(0, idx)].reverse().find((m) => m.role === "user")?.content || "";
+    setMessages((prev) => prev.map((m, i) => (i === idx ? { ...m, fb: rating } : m)));
+    sendScholarFeedback({ rating, reason: rating < 0 ? "wrong" : undefined, question, answer: msg.content }).catch(() => {});
+  }, [messages]);
+
+  const updatePref = useCallback((patch) => {
+    haptics.selection();
+    if (patch.tutorMode) { setTutorMode(patch.tutorMode); try { localStorage.setItem("sc_orb_mode", patch.tutorMode); } catch {} }
+    if (typeof patch.dataSaver === "boolean") { setDataSaver(patch.dataSaver); try { localStorage.setItem("sc_orb_datasaver", patch.dataSaver ? "1" : "0"); } catch {} }
+    if (patch.tone) setTone(patch.tone);
+    setScholarStyle(patch).catch(() => {});
+  }, []);
+
+  const forgetMemory = useCallback(async () => {
+    try {
+      await forgetScholarMemory();
+      setMemoryText("");
+      setMessages([]);
+      haptics.success();
+    } catch {
+      haptics.error();
+    }
+  }, []);
+
+  const openCourse = useCallback((action) => {
+    const token = action.shareToken || action.token;
+    if (!token) return;
+    haptics.light();
+    try { sessionStorage.setItem("sc_reader_intro", "course"); } catch {}
+    window.dispatchEvent(new CustomEvent("sc-open-resource", { detail: { token } }));
+  }, []);
+
+  // First open: restore the conversation + preferences from the server, so
+  // closing the orb (or switching phones) no longer wipes the thread.
+  useEffect(() => {
+    if (!open || histLoadedRef.current) return;
+    let token = null;
+    try { token = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}").authToken; } catch {}
+    if (!token) return;
+    histLoadedRef.current = true;
+    loadChatHistory().then((rows) => { if (rows.length) setMessages((prev) => (prev.length ? prev : rows)); }).catch(() => {});
+    getScholarMemory().then((m) => {
+      setMemoryText(m.summary || "");
+      if (m.style?.tone) setTone(m.style.tone);
+    }).catch(() => {});
+  }, [open]);
+
+  // Debounced save — images stay out (size/privacy), streaming rows wait.
+  useEffect(() => {
+    if (!histLoadedRef.current || loading) return;
+    const t = setTimeout(() => {
+      const rows = messages
+        .filter((m) => !m.streaming)
+        .map(({ role, content, materials, actions }) => ({ role, content, materials, actions }));
+      saveChatHistory(rows).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [messages, loading]);
 
   const openSheet = useCallback(() => {
     setOpen(true);
@@ -1261,6 +1366,18 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                     🧠 {quizStats.correct}/{quizStats.answered}
                   </span>
                 )}
+                <button
+                  className="gs-icobtn"
+                  style={{
+                    background: "none", border: "none", color: prefsOpen ? "var(--app-accent)" : "var(--app-dim)",
+                    fontSize: 15, cursor: "pointer", padding: "4px 7px", fontFamily: "inherit",
+                  }}
+                  onClick={() => setPrefsOpen((v) => !v)}
+                  aria-label="Scholar preferences and memory"
+                  title="Preferences & memory"
+                >
+                  🧠
+                </button>
                 {onOpenAITutor && (
                   <button
                     className="gs-icobtn"
@@ -1301,6 +1418,37 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
               </span>
             </div>
 
+            {prefsOpen && (
+              <div style={{ padding: "11px 16px 12px", borderBottom: "1px solid var(--app-line-strong)", background: "var(--app-tint-low, rgba(255,255,255,0.03))", fontSize: 12, color: "var(--app-text)", flexShrink: 0, maxHeight: "46%", overflowY: "auto" }}>
+                <div style={{ fontWeight: 800, marginBottom: 6 }}>How should I teach?</div>
+                <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+                  {[["auto", "Auto"], ["tutor", "Teach me"], ["quick", "Quick answers"]].map(([id, label]) => (
+                    <button key={id} onClick={() => updatePref({ tutorMode: id })}
+                      style={{ ...s.msgActionBtn, flex: 1, padding: "6px 4px", fontWeight: 700,
+                        ...(tutorMode === id ? { borderColor: "var(--app-accent)", color: "var(--app-accent)", background: "rgba(245,166,35,0.08)" } : {}) }}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, cursor: "pointer" }}>
+                  <span>Data saver <span style={{ color: "var(--app-dim)" }}>· shorter replies</span></span>
+                  <input type="checkbox" checked={dataSaver} onChange={(e) => updatePref({ dataSaver: e.target.checked })} />
+                </label>
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, cursor: "pointer" }}>
+                  <span>Pidgin explanations <span style={{ color: "var(--app-dim)" }}>· terms stay in English</span></span>
+                  <input type="checkbox" checked={tone === "pidgin"} onChange={(e) => updatePref({ tone: e.target.checked ? "pidgin" : "standard" })} />
+                </label>
+                <div style={{ fontWeight: 800, marginBottom: 4 }}>What I remember about you</div>
+                <div style={{ color: memoryText ? "var(--app-text)" : "var(--app-dim)", lineHeight: 1.5, marginBottom: 7 }}>
+                  {memoryText || "Nothing yet — I learn what you study and what's hard as we chat."}
+                </div>
+                {memoryText && (
+                  <button onClick={forgetMemory} style={{ ...s.msgActionBtn, color: "#ff6b7a", borderColor: "rgba(255,107,122,0.4)" }}>
+                    Forget everything &amp; clear chat
+                  </button>
+                )}
+              </div>
+            )}
             <div ref={scrollRef} style={s.thread}>
               {messages.length === 0 && !loading && (
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", padding: "26px 10px 10px" }}>
@@ -1397,15 +1545,33 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                       {msg.actions?.length > 0 && (
                         <div className="gs-mat-list">
                           {msg.actions.map((action, k) => (
-                            <ActionResultCard key={k} action={action} onOpen={openMaterial} />
+                            <ActionResultCard key={k} action={action} onOpen={action.kind === "open_course" ? openCourse : openMaterial} />
                           ))}
                         </div>
                       )}
                       {msg.streaming && <span style={s.streamCursor} />}
+                      {msg.interrupted && i === messages.length - 1 && !loading && (
+                        <div style={{ marginTop: 8, padding: "9px 11px", borderRadius: 11, border: "1px solid rgba(245,166,35,0.45)", background: "rgba(245,166,35,0.07)", fontSize: 12 }}>
+                          <div style={{ marginBottom: 6, color: "var(--app-text)" }}>Connection dropped mid-answer.</div>
+                          <button style={{ ...s.msgActionBtn, color: "var(--app-accent)", borderColor: "var(--app-accent)", fontWeight: 700 }} onClick={resumeAnswer}>
+                            ▶ Continue where it stopped
+                          </button>
+                        </div>
+                      )}
                       {!msg.streaming && (
                         <div style={s.msgActions}>
                           <button style={s.msgActionBtn} onClick={() => copyMessage(i, msg)} aria-label="Copy answer">
                             {copiedIdx === i ? "✓ Copied" : "📋 Copy"}
+                          </button>
+                          <button
+                            style={{ ...s.msgActionBtn, ...(msg.fb === 1 ? { color: "#3DD68C", borderColor: "#3DD68C" } : {}) }}
+                            onClick={() => giveFeedback(i, 1)} disabled={!!msg.fb} aria-label="Helpful answer">
+                            👍
+                          </button>
+                          <button
+                            style={{ ...s.msgActionBtn, ...(msg.fb === -1 ? { color: "#ff6b7a", borderColor: "#ff6b7a" } : {}) }}
+                            onClick={() => giveFeedback(i, -1)} disabled={!!msg.fb} aria-label="Report a wrong or unhelpful answer">
+                            {msg.fb === -1 ? "Flagged — thanks" : "👎 Not right"}
                           </button>
                           {i === messages.length - 1 && (
                             <button style={s.msgActionBtn} onClick={retryLast} aria-label="Regenerate answer">

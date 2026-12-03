@@ -77,7 +77,7 @@ function questionScanScore(r, words) {
   return { score: Math.min(6, hits * 2), snippet };
 }
 
-const VISIBILITY_AND = (userId) => ({
+export const VISIBILITY_AND = (userId) => ({
   AND: [
     {
       OR: [
@@ -457,6 +457,7 @@ export async function getStudyStatus(userId) {
     streakDays: progress?.streak || 0,
     flashcardsDue: dueCount,
     league: leagueLine,
+    weakTopics: await getWeakTopics(userId),
     upcomingExams: examPrefs.map((e) => ({
       courseCode: e.courseCode,
       inDays: Math.max(0, Math.ceil((new Date(e.examDate) - now) / 86400000)),
@@ -470,4 +471,162 @@ async function leagueAheadCount(userId) {
   return prisma.userLeague.count({
     where: { tier: me.tier, cohort: me.cohort, weekStart: me.weekStart, weeklyXP: { gt: me.weeklyXP } },
   });
+}
+
+/**
+ * Topics the student keeps missing — lapses on spaced-repetition items grouped
+ * by topic, plus the lowest-mastery subjects with enough attempts to mean
+ * something. Feeds both the agent's context and its proactive drills.
+ */
+export async function getWeakTopics(userId, limit = 5) {
+  const out = [];
+  try {
+    const rows = await prisma.pdfReviewItem.groupBy({
+      by: ["topic", "subject"],
+      where: { userId, lapses: { gt: 0 }, topic: { not: null } },
+      _sum: { lapses: true },
+      _count: { _all: true },
+      orderBy: { _sum: { lapses: "desc" } },
+      take: limit,
+    });
+    for (const r of rows) out.push({ topic: r.topic, subject: r.subject || null, misses: r._sum.lapses || 0, items: r._count._all });
+  } catch {}
+  try {
+    const mastery = await prisma.subjectMastery.findMany({
+      where: { userId, totalQuestions: { gte: 5 } },
+      orderBy: { masteryPct: "asc" },
+      take: 3,
+      select: { masteryPct: true, totalQuestions: true, subject: { select: { label: true } } },
+    });
+    for (const m of mastery) {
+      if (m.masteryPct < 70) out.push({ topic: m.subject?.label, subject: m.subject?.label, masteryPct: Math.round(m.masteryPct), attempts: m.totalQuestions });
+    }
+  } catch {}
+  return out.slice(0, limit);
+}
+
+/** Profile line for the system prompt — program, level, institution. */
+export async function getProfileLine(userId) {
+  const p = await prisma.userProfile.findUnique({
+    where: { userId },
+    select: { discipline: true, level: true, programme: true, department: true, institution: true, schoolName: true, university: { select: { name: true } }, goals: true, learningStyle: true, targetGrade: true },
+  }).catch(() => null);
+  if (!p) return "";
+  const bits = [
+    p.programme || p.department || p.discipline,
+    p.level ? `level ${p.level}` : null,
+    p.university?.name || p.institution || p.schoolName,
+  ].filter(Boolean);
+  const extra = [
+    p.learningStyle && `learning style: ${p.learningStyle}`,
+    p.targetGrade && `target: ${p.targetGrade}`,
+    p.goals && `goals: ${String(p.goals).slice(0, 120)}`,
+  ].filter(Boolean);
+  return [bits.length ? `Studies ${bits.join(", ")}` : null, ...extra].filter(Boolean).join(". ");
+}
+
+function textOfChapter(content) {
+  const parts = [];
+  for (const sec of content?.sections || []) parts.push(sec.heading, sec.explanation, sec.memory_hook, sec.exam_trap);
+  for (const k of content?.key_points || []) parts.push(k);
+  if (content?.clinical_anchor) parts.push(content.clinical_anchor.scenario, content.clinical_anchor.answer);
+  return parts.filter(Boolean).join(" ");
+}
+
+/**
+ * Search the generated Doc Tutor courses the student can see. Free viewers
+ * only get the first FREE chapters — the same wall the course API enforces.
+ */
+export async function searchCourseContent(userId, query, { limit = 4 } = {}) {
+  const words = queryTerms(query);
+  if (!words.length) return { results: [] };
+  const viewer = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActivated: true, activationExpiry: true } });
+  const premium = isPremiumUser(viewer);
+  const freeRead = Math.max(1, Number(process.env.DOC_TUTOR_FREE_READ_CHAPTERS) || 2);
+  const courses = await prisma.docCourse.findMany({
+    where: { hidden: false, status: { in: ["ready", "partial", "generating"] }, resource: VISIBILITY_AND(userId) },
+    select: {
+      id: true, title: true, resourceId: true,
+      resource: { select: { shareToken: true } },
+      chapters: { where: { status: "ready" }, orderBy: { idx: "asc" }, select: { idx: true, title: true, pageStart: true, pageEnd: true, content: true } },
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 40,
+  }).catch(() => []);
+  const hits = [];
+  for (const c of courses) {
+    for (const ch of c.chapters) {
+      if (!premium && ch.idx >= freeRead) continue;
+      const text = textOfChapter(ch.content).toLowerCase();
+      const title = String(ch.title || "").toLowerCase();
+      let score = 0, firstIdx = -1;
+      for (const w of words) {
+        const i = text.indexOf(w);
+        if (i >= 0) { score += 2; if (firstIdx < 0) firstIdx = i; }
+        if (title.includes(w)) score += 3;
+      }
+      if (score < 3) continue;
+      const start = Math.max(0, firstIdx - 60);
+      hits.push({
+        score,
+        courseId: c.id, courseTitle: c.title, resourceId: c.resourceId, shareToken: c.resource?.shareToken || null,
+        chapterIdx: ch.idx, chapterTitle: ch.title, pages: `${ch.pageStart}-${ch.pageEnd}`,
+        excerpt: firstIdx >= 0 ? text.slice(start, firstIdx + 220).replace(/\s+/g, " ").trim() : "",
+        keyPoints: (ch.content?.key_points || []).slice(0, 3),
+      });
+    }
+  }
+  hits.sort((a, b) => b.score - a.score);
+  return { results: hits.slice(0, limit) };
+}
+
+/** Resolve a PDF by title/id among visible materials — used by open_course. */
+export async function findPdfByRef(userId, ref) {
+  const words = queryTerms(ref, 5);
+  const where = /^c[a-z0-9]{20,}$/i.test(ref)
+    ? { id: ref, ...VISIBILITY_AND(userId) }
+    : words.length ? { ...VISIBILITY_AND(userId), contentType: "pdf", OR: words.map((w) => ({ title: { contains: w, mode: "insensitive" } })) } : null;
+  if (!where) return null;
+  const rows = await prisma.resource.findMany({
+    where,
+    select: { id: true, title: true, shareToken: true, uploadedBy: true, contentType: true, subject: true, courseCode: true, tags: true },
+    orderBy: { createdAt: "desc" },
+    take: 8,
+  });
+  if (!rows.length) return null;
+  return rows.map((r) => ({ r, s: metaScore(r, words) + (r.uploadedBy === userId ? 5 : 0) })).sort((a, b) => b.s - a.s)[0].r;
+}
+
+/** Past-question bank lookup (year/topic/difficulty) — non-secure MCQs only. */
+export async function pastQuestions(userId, topic, { year, limit = 5 } = {}) {
+  const words = queryTerms(topic || "");
+  const where = {
+    secure: false,
+    questionType: "mcq",
+    ...(year ? { year: Number(year) } : {}),
+    ...(words.length ? {
+      OR: [
+        ...words.map((w) => ({ topic: { contains: w, mode: "insensitive" } })),
+        ...words.map((w) => ({ question: { contains: w, mode: "insensitive" } })),
+        ...words.map((w) => ({ subject: { label: { contains: w, mode: "insensitive" } } })),
+      ],
+    } : {}),
+  };
+  const rows = await prisma.question.findMany({
+    where, take: 40,
+    select: { id: true, topic: true, question: true, optionA: true, optionB: true, optionC: true, optionD: true, answerIndex: true, difficulty: true, year: true, explanation: true, subject: { select: { label: true } } },
+  }).catch(() => []);
+  if (!rows.length) return { results: [] };
+  const seen = await prisma.questionAttempt.findMany({ where: { userId, questionId: { in: rows.map((r) => r.id) } }, select: { questionId: true, everCorrect: true } }).catch(() => []);
+  const attempted = new Map(seen.map((a) => [a.questionId, a.everCorrect]));
+  const rank = (r) => (!attempted.has(r.id) ? 0 : attempted.get(r.id) ? 2 : 1);
+  rows.sort((a, b) => rank(a) - rank(b) || Math.random() - 0.5);
+  return {
+    results: rows.slice(0, limit).map((r) => ({
+      subject: r.subject?.label || null, topic: r.topic, year: r.year, difficulty: r.difficulty,
+      question: r.question, options: [r.optionA, r.optionB, r.optionC, r.optionD],
+      answer: r.answerIndex, explanation: r.explanation || null,
+      status: !attempted.has(r.id) ? "unseen" : attempted.get(r.id) ? "answered-before" : "missed-before",
+    })),
+  };
 }
