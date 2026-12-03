@@ -31,6 +31,7 @@ import {
   searchCourseContent,
   findPdfByRef,
   pastQuestions,
+  pastPapers,
   getWeakTopics,
 } from "../lib/scholarRetrieval.js";
 import {
@@ -169,7 +170,7 @@ const TOOLS = [
     type: "function",
     function: {
       name: "past_questions",
-      description: "Fetch real past-exam style MCQs from the question bank by topic and optionally year, prioritising ones the student hasn't seen or has missed. Use for 'past questions on X', exam practice, or drilling a weak topic. Present them ONE AT A TIME as mcq blocks and mention the year.",
+      description: "Fetch real past-exam questions by topic and optionally year. Searches tagged past-question papers in the community first (real exam items extracted from actual papers, with the paper surfaced as a card), then the curated question bank, prioritising ones the student hasn't seen or has missed. Use for 'past questions on X', exam practice, or drilling a weak topic. Present them ONE AT A TIME as mcq blocks, say which paper each is really from, and mention the year.",
       parameters: {
         type: "object",
         properties: {
@@ -424,10 +425,14 @@ async function executeTool(user, name, args, emit) {
         results: results.map((r) => ({
           title: r.title, type: r.contentType, subject: r.subject, courseCode: r.courseCode,
           questions: r.questionCount, folder: r.folderName, mine: r.mine,
+          tags: r.tags || [],
+          isPastPaper: (r.tags || []).includes("past-question") || (r.tags || []).includes("exam"),
           by: r.mine ? "the student" : r.ownerName,
           evidence: r.matchSnippet || null,
         })),
-        note: results.length ? "These are real materials — reference them by exact title." : "No matches. Say so honestly — suggest they upload material or rephrase.",
+        note: results.length
+          ? "These are real materials — reference them by exact title. Only call something a past question/past paper when isPastPaper is true — never present an ordinary document as a past paper, that misleads the student."
+          : "No matches. Say so honestly — suggest they upload material or rephrase.",
       };
     }
     case "list_my_space": {
@@ -632,12 +637,51 @@ async function executeTool(user, name, args, emit) {
     case "past_questions": {
       emit({ type: "status", text: `Pulling past questions on "${String(args.topic || "").slice(0, 40)}"…` });
       const count = Math.max(1, Math.min(8, Number(args.count) || 5));
-      const { results } = await pastQuestions(userId, args.topic || "", { year: args.year, limit: count });
-      if (!results.length) return { found: 0, note: "The question bank has nothing on that. Say so and offer to generate practice questions from their notes instead." };
+      // Real tagged past papers from the community first — their extracted
+      // questions are actual exam items; the curated bank fills the gap.
+      const [paperOut, bankOut] = await Promise.all([
+        pastPapers(userId, args.topic || "", { limit: 3 }),
+        pastQuestions(userId, args.topic || "", { year: args.year, limit: count }),
+      ]);
+      const paperQs = paperOut.papers.flatMap((p) =>
+        p.extractedQuestions.map((q) => ({
+          ...q,
+          year: p.year, subject: p.subject, difficulty: null,
+          source: `past paper: ${p.title}`,
+          status: "unseen",
+        }))
+      );
+      // Papers are real materials in the community — surface them as cards so
+      // the student can open the actual paper or its practice sheet.
+      if (paperOut.papers.length) {
+        emit({
+          type: "cards",
+          materials: paperOut.papers.map((p) => ({
+            id: p.resourceId, shareToken: p.shareToken, title: p.title,
+            contentType: p.contentType, subject: p.subject, courseCode: p.courseCode,
+            tags: p.tags, questionCount: p.totalExtracted || null,
+            mine: p.mine, ownerName: p.ownerName, matchSnippet: null,
+          })),
+        });
+      }
+      const bankQs = (bankOut.results || []).map((q) => ({ ...q, source: "question bank" }));
+      // Real paper questions lead; bank questions top up to the requested count.
+      const combined = [...paperQs, ...bankQs].slice(0, count);
+      if (!combined.length && !paperOut.papers.length) {
+        return { found: 0, note: "No tagged past papers AND no bank questions cover this. Say so honestly — do NOT present a random document as a past paper. Offer to generate practice questions from their notes instead." };
+      }
+      if (!combined.length && paperOut.papers.length) {
+        return {
+          found: 0,
+          papers: paperOut.papers.map((p) => ({ title: p.title, year: p.year })),
+          note: "Tagged past papers exist but their questions haven't been extracted yet. Point the student to the paper cards — suggest they open one and practice it there, or generate questions from it.",
+        };
+      }
       return {
-        found: results.length,
-        questions: results,
-        note: "Present ONE at a time as an mcq block (answer = 0-based index shown in 'answer'). Mention the year if present. Never reveal the answer before they pick.",
+        found: combined.length,
+        questions: combined,
+        papers: paperOut.papers.map((p) => ({ title: p.title, year: p.year, totalQuestions: p.totalExtracted })),
+        note: "Present ONE at a time as an mcq block (answer = 0-based index shown in 'answer'). Say which paper each question really comes from (the 'source' field — e.g. 'from BCH201 PQ 2021') — these are REAL exam questions, never imply otherwise. Mention the year if present. Never reveal the answer before they pick. The student sees cards for the papers themselves.",
       };
     }
     default:

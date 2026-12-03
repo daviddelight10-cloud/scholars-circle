@@ -12,6 +12,10 @@ import ResourceViewer from "./ResourceViewer";
 import PracticeSheet from "./research-hub/PracticeSheet.jsx";
 import ShareSheet from "./research-hub/ShareSheet.jsx";
 import SaveToSpaceSheet from "./research-hub/SaveToSpaceSheet.jsx";
+import { useMaterialGenerate, extractResourceText } from "./research-hub/useMaterialGenerate.js";
+import { canUse } from "../lib/freeTier.js";
+import { authFetch } from "../lib/authToken.js";
+import { API_BASE } from "../lib/constants.js";
 import EmptyState from "./research-hub/EmptyState.jsx";
 import { IC } from "./research-hub/spaceRowIcons.jsx";
 import { ProgressRing } from "./research-hub/spaceRowUi.jsx";
@@ -93,6 +97,11 @@ export default function SharedResourceView({ tokenOverride, initialSheetOpen = f
   const [savePurpose, setSavePurpose] = useState("save"); // "save" | "study" — drives the toast
   const [descExpanded, setDescExpanded] = useState(false);
   const [toast, setToast] = useState(null);
+  // Real generation infrastructure — the same self-contained hook My Space
+  // uses, so practice tiles here are as live as there.
+  const gen = useMaterialGenerate();
+  const [preparingStudy, setPreparingStudy] = useState(false);
+  const pendingActionRef = useRef(null);
 
   useEffect(() => {
     let alive = true;
@@ -118,6 +127,13 @@ export default function SharedResourceView({ tokenOverride, initialSheetOpen = f
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 2600);
   }, []);
+
+  // Generation failures surface as a toast — silently swallowed errors are
+  // exactly the "does nothing" experience this wiring exists to kill.
+  useEffect(() => {
+    if (gen.genError) { say(gen.genError); gen.clearError(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gen.genError, say]);
 
   const loginRedirect = useCallback(() => {
     navigate("/login?redirect=" + encodeURIComponent(`/resources/${token}`));
@@ -185,40 +201,132 @@ export default function SharedResourceView({ tokenOverride, initialSheetOpen = f
     }
   }, [resource, saveTargetId, bookmarked, isAuthenticated, loginRedirect, say]);
 
-  // After SaveToSpaceSheet bookmarks into the chosen space.
+  // After SaveToSpaceSheet bookmarks into the chosen space. A study tap that
+  // was waiting on the save continues automatically — save-first, then practice.
   const handleSaved = useCallback((result, folderId, folderName) => {
     setBookmarked(true);
     setSavedFolderId(folderId || null);
     const extra = (result?.bookmarkedIds?.length || 1) - 1;
     const into = folderName ? ` to "${folderName}"` : "";
+    const pending = pendingActionRef.current;
+    pendingActionRef.current = null;
     if (savePurpose === "study") {
-      say(`Saved${into} — study tools live in My Space`);
+      say(pending ? `Saved${into} ✓ — starting…` : `Saved${into} ✓`);
     } else {
       say(extra > 0
         ? `Material + ${extra} study tool${extra > 1 ? "s" : ""} saved${into} ✓`
         : `Saved${into} ✓`);
     }
+    if (pending) setTimeout(pending, 400);
   }, [say, savePurpose]);
 
-  // Owner-only practice actions — guests log in, members save into a space first.
-  const studyGate = useCallback(() => {
+  // Study-action gate: guests log in; members who haven't saved the material
+  // save it into a space first — then the action they tapped continues on its
+  // own (handleSaved runs the pending action). Owners and savers go straight in.
+  const withStudyAccess = useCallback((action) => {
     if (!isAuthenticated) { loginRedirect(); return; }
     if (!bookmarked && !isOwner) {
+      pendingActionRef.current = action;
       setSavePurpose("study");
       setSaveSheetOpen(true);
-    } else {
-      say("Open this material in My Space to use study tools");
+      return;
     }
-  }, [isAuthenticated, bookmarked, isOwner, loginRedirect, say]);
+    action();
+  }, [isAuthenticated, bookmarked, isOwner, loginRedirect]);
 
-  // Community exams: anyone signed in can take an exam attached to shared
-  // material — creating stays owner/premium, participating is free (same
-  // model as exam challenges). Guests go to login.
-  const handleTakeExam = useCallback((examRes) => {
-    if (!isAuthenticated) { loginRedirect(); return; }
-    if (!examRes?.mcqData) return;
-    setExamTake(examRes);
-  }, [isAuthenticated, loginRedirect]);
+  // Receives the generated study-tool payload from useMaterialGenerate and
+  // persists it through the canonical endpoint (auto-bookmarks into the
+  // saver's space), then lands the student directly in what they waited for.
+  const handleGenSave = useCallback(async (payload) => {
+    try {
+      const res = await authFetch(`${API_BASE}/api/resources/study-tool-save`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Couldn't save the generated material");
+      // Refresh in the background so the practice sheet's variants pick up
+      // the new study tool when the student comes back to it.
+      getResourceByShareToken(token).then((fresh) => {
+        setResource(fresh);
+        setBookmarked((b) => b || !!fresh.bookmarked);
+      }).catch(() => {});
+      if (data?.shareToken) {
+        setViewerToken(data.shareToken);
+      } else {
+        setSheetOpen(true);
+        say("Ready ✓ — tap practice to start");
+      }
+    } catch (e) {
+      say(e.message || "Couldn't save — try again");
+    }
+  }, [token, say]);
+
+  // Ungated generation core — callers inside a gate use this directly so a
+  // continued action never re-opens the save sheet on a stale closure.
+  const startGeneration = useCallback((f, kind) => {
+    const target = f || file;
+    if (!target || gen.generatingId) return;
+    const feature = kind === "summary" ? "summary" : "mcqGen";
+    if (!canUse(feature)) {
+      say(`Free plan limit reached — upgrade for unlimited ${kind === "summary" ? "summaries" : "practice questions"}`);
+      return;
+    }
+    gen.generate(target, kind, handleGenSave);
+  }, [file, gen, handleGenSave, say]);
+
+  const handleGenerate = useCallback((f, kind) => {
+    withStudyAccess(() => startGeneration(f, kind));
+  }, [withStudyAccess, startGeneration]);
+
+  // Guided study — same launch path My Space uses: extract the document and
+  // hand it to the app-level study surface. Inside the orb portal the portal
+  // closes first, or the study surface would open underneath it.
+  const handleGuidedStudy = useCallback((f) => {
+    withStudyAccess(async () => {
+      const target = f || file;
+      if (!target || preparingStudy) return;
+      if (!canUse("guidedStudy")) {
+        say("Free plan: Guided Study limit reached — upgrade for unlimited");
+        return;
+      }
+      setPreparingStudy(true);
+      try {
+        const { text, images, pageStarts } = await extractResourceText(target);
+        const content = (text || "").trim();
+        if (!content && !images?.length) { say("Couldn't extract text from this file"); return; }
+        window.dispatchEvent(new CustomEvent("sc-open-study", {
+          detail: {
+            topic: target.title,
+            mode: "auto-roadmap",
+            attachment: { name: target.fileName || target.title, content, pageStarts, shareToken: target.shareToken, images: images || [] },
+            context: { resourceId: target.id, matches: [{ title: target.title, contentType: target.contentType }] },
+          },
+        }));
+        onBack?.();
+      } catch (e) {
+        say(e.message || "Couldn't prepare guided study");
+      } finally {
+        setPreparingStudy(false);
+      }
+    });
+  }, [withStudyAccess, file, preparingStudy, say, onBack]);
+
+  // Mock exam — runs inline when an exam variant exists. Without one the
+  // honest first step is building the question pool it draws from.
+  const handleExamSim = useCallback((examOrFile) => {
+    withStudyAccess(() => {
+      if (!isAuthenticated) return;
+      const examRes = examOrFile?.contentType === "exam" && examOrFile?.mcqData ? examOrFile : file?.variants?.exam;
+      if (examRes?.mcqData) { setExamTake(examRes); return; }
+      if (!gen.generatingId) {
+        say("Building your question pool first — the mock exam unlocks after");
+        startGeneration(file, "mcqs");
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [withStudyAccess, file, isAuthenticated, startGeneration, gen.generatingId, say]);
 
   const handleGoLive = useCallback(async (f) => {
     if (!isAuthenticated) { loginRedirect(); return; }
@@ -476,18 +584,33 @@ export default function SharedResourceView({ tokenOverride, initialSheetOpen = f
         </div>
       </div>
 
-      {/* Practice sheet — same one My Space uses */}
+      {/* Practice sheet — same one My Space uses, with the same live actions */}
       <PracticeSheet
         file={sheetOpen ? file : null}
         onClose={() => setSheetOpen(false)}
-        onOpen={(t) => setViewerToken(t)}
-        onGenerate={studyGate}
-        onGuidedStudy={studyGate}
-        onExamSimulation={handleTakeExam}
-        onGoLive={handleGoLive}
+        onOpen={(t) => withStudyAccess(() => setViewerToken(t))}
+        onGenerate={handleGenerate}
+        onGuidedStudy={handleGuidedStudy}
+        onExamSimulation={handleExamSim}
+        onGoLive={(f) => withStudyAccess(() => handleGoLive(f))}
         goingLive={goingLive}
+        generating={gen.generatingId != null && gen.generatingId === file?.id}
+        preparingStudy={preparingStudy}
         onJoinLive={(code) => (isAuthenticated ? navigate(`/live/${code}`, { state: { returnTo: `/resources/${token}` } }) : loginRedirect())}
       />
+
+      {/* Generation progress — the sheet closes when a tile is tapped, so the
+          wait needs its own visible surface or generation feels like nothing */}
+      {(gen.generatingId || gen.genProgress) && (
+        <div
+          className="fixed bottom-24 left-1/2 z-[1002] flex -translate-x-1/2 items-center gap-2.5 rounded-full border px-4 py-2.5 text-[13px] font-semibold shadow-lg"
+          style={{ background: "var(--app-surface)", borderColor: "rgba(245,166,35,0.45)", color: "var(--app-text)", maxWidth: "calc(100vw - 32px)" }}
+          role="status"
+        >
+          <span className="h-2 w-2 animate-pulse rounded-full" style={{ background: "#F5A623", flexShrink: 0 }} />
+          <span style={{ whiteSpace: "normal" }}>{gen.genProgress || "Generating…"}</span>
+        </div>
+      )}
 
       {/* Save — pick a space (or create one) before the material lands */}
       <SaveToSpaceSheet

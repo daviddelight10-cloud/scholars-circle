@@ -109,6 +109,7 @@ function toCard(r, { viewerId, snippet, score }) {
     courseCode: r.courseCode || null,
     contentType: r.contentType,
     questionCount: questions || null,
+    tags: Array.isArray(r.tags) ? r.tags : [],
     folderName: r.folder?.name || null,
     mine: r.uploadedBy === viewerId,
     ownerName: r.uploader?.fullName || r.uploader?.username || null,
@@ -126,6 +127,9 @@ function toCard(r, { viewerId, snippet, score }) {
 export async function searchMaterials(userId, query, { scope = "all", limit = 6 } = {}) {
   const words = queryTerms(query);
   if (!words.length) return { results: [], indexed: false };
+  // Past-question-flavoured hunts ("past questions on X", "BIO211 PQ") —
+  // tagged papers are what the student actually means.
+  const pqHunt = /past|\bpq\b|\bpyq\b|\bexam/i.test(String(query || ""));
 
   const viewer = await prisma.user.findUnique({
     where: { id: userId },
@@ -214,6 +218,9 @@ export async function searchMaterials(userId, query, { scope = "all", limit = 6 
     const scan = isDeck ? questionScanScore(r, words) : { score: 0, snippet: null };
 
     let score = meta + ftsScore + scan.score;
+    // Tagged past papers win past-question hunts — a random document that
+    // merely mentions the topic must never outrank the real paper.
+    if (pqHunt && (r.tags || []).some((t) => t === "past-question" || t === "exam")) score += 6;
     if (score < 3) continue; // noise floor — single weak hits don't surface
 
     // Ownership boost: personal materials win ties — "my materials" intent.
@@ -633,6 +640,111 @@ export async function pastQuestions(userId, topic, { year, limit = 5 } = {}) {
       question: r.question, options: [r.optionA, r.optionB, r.optionC, r.optionD],
       answer: r.answerIndex, explanation: r.explanation || null,
       status: !attempted.has(r.id) ? "unseen" : attempted.get(r.id) ? "answered-before" : "missed-before",
+    })),
+  };
+}
+
+/**
+ * Community past-question papers — resources carrying the "past-question"/
+ * "exam" tag (auto-classified at upload or tagged by hand) — together with
+ * the real questions extracted from them into their mcq variant. This is the
+ * corpus students actually mean when they ask for past questions; the curated
+ * bank (pastQuestions above) is the fallback, not the other way round.
+ */
+export async function pastPapers(userId, topic, { limit = 3, questionsPerPaper = 4 } = {}) {
+  const words = queryTerms(topic || "");
+  if (!words.length) return { papers: [] };
+  const papers = await prisma.resource.findMany({
+    where: {
+      ...VISIBILITY_AND(userId),
+      contentType: { notIn: ["mcq", "flashcard_deck"] },
+      tags: { hasSome: ["past-question", "exam"] },
+      OR: [
+        ...words.map((w) => ({ title: { contains: w, mode: "insensitive" } })),
+        ...words.map((w) => ({ subject: { contains: w, mode: "insensitive" } })),
+        ...words.map((w) => ({ courseCode: { contains: w, mode: "insensitive" } })),
+        ...words.map((w) => ({ description: { contains: w, mode: "insensitive" } })),
+      ],
+    },
+    select: {
+      id: true, title: true, shareToken: true, subject: true, courseCode: true, tags: true,
+      contentType: true, viewCount: true, createdAt: true, uploadedBy: true, universityId: true,
+      isPremium: true, linkShared: true,
+      uploader: { select: { username: true, fullName: true } },
+    },
+    orderBy: { viewCount: "desc" },
+    take: 30,
+  }).catch(() => []);
+  if (!papers.length) return { papers: [] };
+
+  // The upload pipeline extracts a past paper's questions into a linked mcq
+  // variant (sourceResourceId → the paper) — those are real exam questions,
+  // not generated ones.
+  const variants = await prisma.resource.findMany({
+    where: { sourceResourceId: { in: papers.map((p) => p.id) }, contentType: "mcq" },
+    select: { sourceResourceId: true, mcqData: true, uploadedBy: true },
+  }).catch(() => []);
+  // Prefer the uploader's own extracted set when several exist for one paper.
+  const bySource = new Map();
+  for (const v of variants) {
+    const cur = bySource.get(v.sourceResourceId);
+    const curLen = cur && Array.isArray(cur.mcqData) ? cur.mcqData.length : 0;
+    const vLen = Array.isArray(v.mcqData) ? v.mcqData.length : 0;
+    if (!cur || vLen > curLen) bySource.set(v.sourceResourceId, v);
+  }
+
+  const me = await prisma.userProfile.findUnique({ where: { userId }, select: { universityId: true } }).catch(() => null);
+  const yearOf = (t) => { const m = String(t || "").match(/20[012]\d/); return m ? Number(m[0]) : 0; };
+
+  const LETTERS = "ABCDEF";
+  const normalizeQ = (q) => {
+    if (!q || !q.question || !q.options) return null;
+    // Canonical stored shape: options {A:..,B:..}, correct letter. Tolerate arrays.
+    let optsArr; let answerIdx;
+    if (Array.isArray(q.options)) {
+      optsArr = q.options.map(String);
+      answerIdx = typeof q.answer === "number" ? q.answer : LETTERS.indexOf(String(q.correct || "").toUpperCase());
+    } else {
+      const keys = Object.keys(q.options).sort();
+      optsArr = keys.map((k) => String(q.options[k]));
+      answerIdx = keys.indexOf(String(q.correct || "").toUpperCase());
+    }
+    if (optsArr.length < 2 || answerIdx < 0 || answerIdx >= optsArr.length) return null;
+    return {
+      question: String(q.question).slice(0, 600),
+      options: optsArr.slice(0, 6),
+      answer: answerIdx,
+      explanation: q.explanation ? String(q.explanation).slice(0, 400) : null,
+    };
+  };
+
+  const scored = papers.map((p) => {
+    const v = bySource.get(p.id);
+    const qs = (v && Array.isArray(v.mcqData) ? v.mcqData : []).map(normalizeQ).filter(Boolean);
+    let s = metaScore(p, words);
+    if (qs.length) s += 30;                        // practisable — the whole point
+    if (p.tags.includes("past-question")) s += 8;  // strongest classifier signal
+    if (me?.universityId && p.universityId === me.universityId) s += 10;
+    if (p.uploadedBy === userId) s += 4;
+    const yr = yearOf(p.title);
+    if (yr) s += Math.min(8, Math.max(0, yr - 2016)); // recency, capped
+    return { p, qs, s };
+  }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
+
+  return {
+    papers: scored.slice(0, limit).map(({ p, qs }) => ({
+      resourceId: p.id,
+      shareToken: p.shareToken,
+      title: p.title,
+      contentType: p.contentType,
+      subject: p.subject || null,
+      courseCode: p.courseCode || null,
+      tags: p.tags,
+      year: yearOf(p.title) || null,
+      mine: p.uploadedBy === userId,
+      ownerName: p.uploadedBy === userId ? null : (p.uploader?.fullName || p.uploader?.username || null),
+      totalExtracted: qs.length,
+      extractedQuestions: qs.slice(0, questionsPerPaper),
     })),
   };
 }
