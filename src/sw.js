@@ -90,15 +90,29 @@ registerRoute(
 // directly to the network without a timeout that could abort large uploads.
 // Range-bearing requests (pdf.js chunk reads) bypass the cache entirely:
 // 206 partials aren't cacheable and a cached partial would poison the file.
+// User-specific endpoints are never cached: responses are keyed by URL only
+// (the bearer token is not part of the cache key), so a shared device could
+// serve one user's private data to another when offline. The remaining cache
+// is capped + short-lived so it can't grow unbounded or serve stale content.
+const NEVER_CACHE_API = [
+  "/api/auth", "/auth", "/api/users", "/users", "/api/messages", "/api/profile",
+  "/api/badges", "/payment", "/api/gamification", "/gamification", "/api/study-group",
+  "/study-group", "/api/arena", "/api/notifications", "/api/voice-session",
+  "/api/folders", "/api/people", "/api/feed", "/classroom", "/api/user-data",
+];
 registerRoute(
   ({ url, request }) =>
     request.method === "GET" &&
     (url.port === "4000" || url.pathname.startsWith("/api/")) &&
-    !request.headers.get("range"),
+    !request.headers.get("range") &&
+    !NEVER_CACHE_API.some((p) => url.pathname.startsWith(p)),
   new NetworkFirst({
     cacheName: "api-cache",
     networkTimeoutSeconds: 6,
-    plugins: [new CacheableResponsePlugin({ statuses: [200] })],
+    plugins: [
+      new CacheableResponsePlugin({ statuses: [200] }),
+      new ExpirationPlugin({ maxEntries: 120, maxAgeSeconds: 60 * 60 }),
+    ],
   })
 );
 

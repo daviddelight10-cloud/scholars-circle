@@ -1,5 +1,6 @@
 import { prisma } from "../db.js";
 import { recordGroupXp } from "./groupXp.js";
+import { getWeekStart } from "./tiers.js";
 
 // Competitive league tiers/tier math now lives in ./tiers.js — re-exported so
 // existing importers (gamification.js) keep working.
@@ -143,11 +144,25 @@ export async function getUserLeague(userId) {
 // weekly reset job — writing a computed tier here demoted users back to a
 // lower league the first time they earned XP after a promotion.
 export async function addLeagueXP(userId, xpGained, { source = "xp", dedupeKey = null } = {}) {
-  await getUserLeague(userId);
-  const league = await prisma.userLeague.update({
-    where: { userId },
-    data: { weeklyXP: { increment: xpGained } },
-  });
+  const existing = await getUserLeague(userId);
+  const weekStart = getWeekStart();
+  let league;
+  if (new Date(existing.weekStart) < weekStart) {
+    // Stale row: its accumulated weeklyXP belongs to a finished week — the
+    // leaderboard filters those rows out and the next assignment pass resets
+    // them to 0, silently eating XP earned in the gap. Restamp instead of
+    // incrementing: the week starts with this award, and nulling the cohort
+    // lets ensureLeagueAssignments re-shard the row into a live circle.
+    league = await prisma.userLeague.update({
+      where: { userId },
+      data: { weeklyXP: xpGained, weekStart, cohort: null, promoted: false, demoted: false },
+    });
+  } else {
+    league = await prisma.userLeague.update({
+      where: { userId },
+      data: { weeklyXP: { increment: xpGained } },
+    });
+  }
   // Universal XP ledger — powers daily/monthly leaderboard periods and
   // positions-climbed-today trend math. Best-effort, deduped by dedupeKey.
   if (Number.isInteger(xpGained) && xpGained > 0) {

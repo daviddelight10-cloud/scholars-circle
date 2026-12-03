@@ -18,7 +18,6 @@ import StaffLogin from "./StaffLogin.jsx";
 import { IS_FACULTY_HOST, STUDENT_APP_URL } from "./env.js";
 import "./faculty.css";
 const STAFF_ROLES = new Set(["teacher", "lecturer", "admin"]);
-const ADMIN_ROLES = new Set(["teacher", "admin"]);
 
 const LecturerInsights = lazyWithRetry(() => import("../features/LecturerInsights.jsx"));
 const ClassroomPage = lazyWithRetry(() => import("../pages/Classroom.jsx"));
@@ -125,7 +124,11 @@ export default function FacultyApp() {
   const [epoch, setEpoch] = useState(0); // re-runs session bootstrap after sign-in
 
   const role = String(authUser?.role || "").toLowerCase();
-  const isAdmin = ADMIN_ROLES.has(role);
+  // Server-authoritative: /auth/refresh stamps isAdmin only for emails in the
+  // ADMIN_EMAILS env allowlist. Role alone no longer opens the admin surface —
+  // TEACHER is obtainable with the shared invite code, and /admin can delete
+  // users, approve payments, and read revenue.
+  const isAdmin = authUser?.isAdmin === true;
   const token = getStoredToken() || "";
 
   const studentAppUrl = STUDENT_APP_URL;

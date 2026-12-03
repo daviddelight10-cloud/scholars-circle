@@ -8,7 +8,7 @@ import { prisma } from "../db.js";
 
 import { generateActivationKey } from "./keys.js";
 
-import { requireAuth, requireSupabaseAuth, invalidateUserCache } from "../middleware/auth.js";
+import { requireAuth, requireSupabaseAuth, invalidateUserCache, isAdminEmail } from "../middleware/auth.js";
 
 import { logSecurityEvent } from "../lib/logger.js";
 
@@ -389,6 +389,7 @@ router.get("/refresh", requireAuth, async (req, res) => {
         totalXp: user.totalXp || 0,
         freeTrialViews: user.freeTrialViews ?? 0,
         freeTrialLimit: user.freeTrialLimit ?? 3,
+        isAdmin: isAdminEmail(user.email),
       },
     });
   } catch (e) {

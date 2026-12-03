@@ -212,3 +212,25 @@ export function requireRole(...roles) {
     return next();
   };
 }
+
+// Admin access is identity-based, not role-based: TEACHER is a user-facing
+// role anyone with the shared invite code can claim, and /admin can delete
+// users, approve payments, and read revenue. The allowlist lives in the
+// ADMIN_EMAILS env var (comma-separated, case-insensitive) so access is
+// per-person, revocable, and never in the codebase. Unset = nobody is admin.
+export function isAdminEmail(email) {
+  if (!email) return false;
+  const list = (process.env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return list.includes(String(email).toLowerCase());
+}
+
+export function requireAdmin(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+  if (!isAdminEmail(req.user.email)) {
+    return res.status(403).json({ error: "Forbidden", code: "not_admin" });
+  }
+  return next();
+}

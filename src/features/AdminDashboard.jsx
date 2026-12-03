@@ -661,6 +661,8 @@ export default function AdminDashboard({ token }) {
           {!stats ? <Spinner /> : (
             <>
               <div className="ad-kpis">
+                <Kpi icon="💰" label="Revenue 30d" value={`₦${(stats.revenue30d || 0).toLocaleString()}`} color={D.goldBright} sub={`${stats.payments30d || 0} payments`} onClick={() => setSub("revenue")} />
+                <Kpi icon="🏦" label="Revenue all-time" value={`₦${(stats.totalRevenue || 0).toLocaleString()}`} color={D.goldBright} onClick={() => setSub("revenue")} />
                 <Kpi icon="👥" label="Total users" value={stats.totalUsers} />
                 <Kpi icon="🎓" label="Students" value={stats.byRole.STUDENT} color={D.teal} />
                 <Kpi icon="🧑‍🏫" label="Faculty" value={(stats.byRole.TEACHER || 0) + (stats.byRole.LECTURER || 0)} color={D.orange} />
@@ -669,7 +671,7 @@ export default function AdminDashboard({ token }) {
                 <Kpi icon="📅" label="WAU" value={stats.wau} color={D.green} sub="last 7 days" />
                 <Kpi icon="📆" label="MAU" value={stats.mau} color={D.green} sub="last 30 days" />
                 <Kpi icon="🚩" label="Open reports" value={stats.openReports} color={stats.openReports ? D.red : D.hint} onClick={() => setSub("reports")} />
-                <Kpi icon="🤖" label="AI calls" value={stats.aiCalls30d} color={D.purple} sub="last 30 days" onClick={() => setSub("ai")} />
+                <Kpi icon="🤖" label="AI today" value={stats.aiCallsToday ?? 0} color={D.purple} sub={`${stats.aiCalls30d} in 30d`} onClick={() => setSub("ai")} />
                 <Kpi icon="📄" label="Resources" value={stats.resourceCount} />
                 <Kpi icon="❓" label="Questions" value={stats.questionCount} />
                 <Kpi icon="💳" label="Pending pay" value={stats.pendingPayments} color={stats.pendingPayments ? D.orange : D.hint} onClick={() => setSub("revenue")} />
@@ -978,10 +980,28 @@ export default function AdminDashboard({ token }) {
             <>
               <div className="ad-kpis">
                 <Kpi icon="🤖" label="Total calls" value={aiUsage.total} sub="last 30 days" color={D.purple} />
-                <Kpi icon="📈" label="Daily avg" value={Math.round(aiUsage.total / 30)} color={D.purple} />
-                <Kpi icon="👤" label="Heavy users" value={aiUsage.topUsers.length} color={D.orange} />
-                <Kpi icon="🔌" label="Endpoints" value={aiUsage.byEndpoint.length} />
+                <Kpi icon="📈" label="Daily avg" value={aiUsage.avgPerDay ?? Math.round(aiUsage.total / 30)} color={D.purple} />
+                <Kpi icon="👤" label="Unique users" value={aiUsage.uniqueUsers ?? aiUsage.topUsers.length} color={D.teal} />
+                <Kpi icon="⭐" label="Premium calls" value={aiUsage.premiumCalls ?? 0} color={D.goldBright} sub={aiUsage.total ? `${Math.round(((aiUsage.premiumCalls || 0) / aiUsage.total) * 100)}% of total` : ""} />
+                <Kpi icon="🆓" label="Free calls" value={aiUsage.freeCalls ?? 0} color={D.orange} sub={aiUsage.total ? `${Math.round(((aiUsage.freeCalls || 0) / aiUsage.total) * 100)}% of total` : ""} />
               </div>
+
+              {/* Premium vs free split — the cost attribution that matters: are
+                  free-tier users burning the AI budget, or paying customers? */}
+              {aiUsage.total > 0 && aiUsage.premiumCalls !== undefined && (
+                <div className="ad-card">
+                  <div className="ad-title">Who's spending the AI budget</div>
+                  <div style={{ display: "flex", height: 22, borderRadius: 8, overflow: "hidden", border: `0.5px solid ${D.line}` }}>
+                    <div style={{ width: `${(aiUsage.premiumCalls / aiUsage.total) * 100}%`, background: "linear-gradient(90deg,#DAA520,#8a6d0b)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700, color: "#fff", minWidth: 0 }}>
+                      {(aiUsage.premiumCalls / aiUsage.total) >= 0.15 && `Premium ${Math.round((aiUsage.premiumCalls / aiUsage.total) * 100)}%`}
+                    </div>
+                    <div style={{ flex: 1, background: "var(--app-border)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700, color: D.muted, minWidth: 0 }}>
+                      {(aiUsage.freeCalls / aiUsage.total) >= 0.15 && `Free ${Math.round((aiUsage.freeCalls / aiUsage.total) * 100)}%`}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="ad-card">
                 <div className="ad-title">AI calls per day — 30 days</div>
                 <DualChart days={aiUsage.days} a={aiUsage.perDay} b={aiUsage.perDay.map(() => 0)} labelA="Calls" labelB="" />
@@ -990,6 +1010,12 @@ export default function AdminDashboard({ token }) {
                 <div className="ad-card">
                   <div className="ad-title">By endpoint</div>
                   <HBar items={aiUsage.byEndpoint.slice(0, 10)} color={D.purple} />
+                  {(aiUsage.byModel || []).length > 0 && (
+                    <>
+                      <div className="ad-title" style={{ marginTop: 16 }}>By model</div>
+                      <HBar items={aiUsage.byModel.slice(0, 8).map((m) => ({ label: m.model.length > 42 ? `…${m.model.slice(-40)}` : m.model, count: m.count }))} color={D.teal} />
+                    </>
+                  )}
                 </div>
                 <div className="ad-card">
                   <div className="ad-title">Top users</div>
@@ -998,6 +1024,7 @@ export default function AdminDashboard({ token }) {
                       <div key={u.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", fontSize: 12, borderBottom: i < aiUsage.topUsers.length - 1 ? `0.5px solid ${D.line}` : "none" }}>
                         <span style={{ width: 16, color: D.hint, fontWeight: 700 }}>{i + 1}</span>
                         <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{u.username || u.email}</span>
+                        <Pill color={u.premium ? D.goldBright : D.hint}>{u.premium ? "premium" : "free"}</Pill>
                         <Pill color={D.purple}>{u.count}</Pill>
                       </div>
                     ))
@@ -1014,24 +1041,107 @@ export default function AdminDashboard({ token }) {
         <>
           {!revenue ? <Spinner /> : (
             <>
+              {/* Money — from the payment ledger (exact, per-transaction) */}
               <div className="ad-kpis">
-                <Kpi icon="💰" label="Est. MRR" value={`₦${revenue.mrr.toLocaleString()}`} color={D.goldBright} sub="monthly equivalent" />
+                <Kpi icon="💰" label="Revenue today" value={`₦${(revenue.revenueToday || 0).toLocaleString()}`} color={D.goldBright} />
+                <Kpi icon="📈" label="Revenue 7d" value={`₦${(revenue.revenue7d || 0).toLocaleString()}`} color={D.goldBright} />
+                <Kpi icon="📊" label="Revenue 30d" value={`₦${(revenue.revenue30d || 0).toLocaleString()}`} color={D.goldBright} />
+                <Kpi icon="🏦" label="All-time" value={`₦${(revenue.totalRevenue || 0).toLocaleString()}`} color={D.goldBright} sub={`${revenue.paymentCount || 0} payments`} />
+              </div>
+
+              {/* Subscriber state */}
+              <div className="ad-kpis">
+                <Kpi icon="💵" label="Est. MRR" value={`₦${revenue.mrr.toLocaleString()}`} color={D.teal} sub="monthly equivalent" />
                 <Kpi icon="⭐" label="Active subs" value={revenue.activeCount} color={D.green} />
+                <Kpi icon="🔄" label="Repeat buyers" value={`${revenue.repeatPayers || 0}/${revenue.uniquePayers || 0}`} color={D.teal} sub="bought more than once" />
+                <Kpi icon="🎯" label="Conversion" value={`${revenue.conversionRate || 0}%`} color={D.teal} sub="students ever activated" />
                 <Kpi icon="⏰" label="Expiring 7d" value={revenue.expiringSoon.length} color={revenue.expiringSoon.length ? D.orange : D.hint} />
                 <Kpi icon="📉" label="Expired" value={revenue.expiredCount} color={D.red} />
               </div>
 
+              {revenue.ledgerSince && (
+                <div style={{ fontSize: 10.5, color: D.hint, margin: "-4px 0 10px 2px" }}>
+                  Exact per-transaction revenue recorded since {new Date(revenue.ledgerSince).toLocaleDateString()} — earlier payments predate the ledger and aren't countable.
+                </div>
+              )}
+
+              {/* Revenue series — 30 days */}
               <div className="ad-card">
-                <div className="ad-title">Subscribers by plan</div>
-                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                  {Object.keys(revenue.planLabels || PLAN_LABELS).map((p) => (
-                    <div key={p} style={{ background: D.faint, border: `0.5px solid ${D.line}`, borderRadius: 12, padding: "10px 16px", textAlign: "center", minWidth: 100 }}>
-                      <div style={{ fontSize: 18, fontWeight: 800, color: D.goldBright, fontFamily: "Syne,sans-serif" }}>{revenue.byPlan[p] || 0}</div>
-                      <div style={{ fontSize: 10, color: D.hint }}>{PLAN_LABELS[p]} · ₦{(revenue.planPrices?.[p] || 0).toLocaleString()}</div>
+                <div className="ad-title">Revenue per day — 30 days</div>
+                {revenue.paymentCount === 0 ? <Empty text="No payments recorded yet — the ledger starts counting from the next purchase." /> : (
+                  <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 90 }}>
+                    {revenue.days.map((day, i) => {
+                      const v = revenue.revenueSeries[i];
+                      const max = Math.max(...revenue.revenueSeries, 1);
+                      const isToday = day === new Date().toDateString();
+                      const d = new Date(day);
+                      return (
+                        <div key={day} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 3 }} title={`${d.getMonth() + 1}/${d.getDate()} — ₦${v.toLocaleString()}`}>
+                          <div style={{ width: "70%", height: `${Math.max(v > 0 ? 5 : 2, (v / max) * 64)}px`, background: v > 0 ? "linear-gradient(180deg,#DAA520,#8a6d0b)" : "var(--app-border)", borderRadius: 3, opacity: isToday ? 1 : 0.85 }} />
+                          {i % 3 === 0 && <div style={{ fontSize: 8, color: isToday ? D.gold : D.hint }}>{d.getMonth() + 1}/{d.getDate()}</div>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="ad-two">
+                {/* Revenue by plan — naira amounts from the ledger */}
+                <div className="ad-card">
+                  <div className="ad-title">Revenue by plan</div>
+                  {revenue.paymentCount === 0 ? <Empty text="No ledger data yet." /> : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {Object.entries(revenue.revenueByPlan || {}).sort((a, b) => b[1] - a[1]).map(([plan, amount]) => {
+                        const maxV = Math.max(...Object.values(revenue.revenueByPlan), 1);
+                        return (
+                          <div key={plan}>
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 3 }}>
+                              <span style={{ color: D.muted }}>{PLAN_LABELS[plan] || plan} <span style={{ color: D.hint }}>· {revenue.countByPlan[plan]}×</span></span>
+                              <span style={{ color: D.text, fontWeight: 700 }}>₦{amount.toLocaleString()}</span>
+                            </div>
+                            <div style={{ height: 6, background: D.faint, borderRadius: 3, overflow: "hidden" }}>
+                              <div style={{ width: `${(amount / maxV) * 100}%`, height: "100%", background: "linear-gradient(90deg,#DAA520,#DAA52099)", borderRadius: 3 }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Active subscribers by plan */}
+                <div className="ad-card">
+                  <div className="ad-title">Active subscribers by plan</div>
+                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                    {Object.keys(revenue.planLabels || PLAN_LABELS).map((p) => (
+                      <div key={p} style={{ background: D.faint, border: `0.5px solid ${D.line}`, borderRadius: 12, padding: "10px 16px", textAlign: "center", minWidth: 100 }}>
+                        <div style={{ fontSize: 18, fontWeight: 800, color: D.goldBright, fontFamily: "Syne,sans-serif" }}>{revenue.byPlan[p] || 0}</div>
+                        <div style={{ fontSize: 10, color: D.hint }}>{PLAN_LABELS[p]} · ₦{(revenue.planPrices?.[p] || 0).toLocaleString()}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Recent payments — per-transaction ledger feed */}
+              {(revenue.recentPayments || []).length > 0 && (
+                <div className="ad-card">
+                  <div className="ad-title">🧾 Recent payments</div>
+                  {revenue.recentPayments.map((p, i) => (
+                    <div key={p.reference} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 0", fontSize: 12, borderBottom: i < revenue.recentPayments.length - 1 ? `0.5px solid ${D.line}` : "none" }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.user?.username || p.user?.email || "Unknown user"}</div>
+                        <div style={{ fontSize: 10, color: D.hint, fontFamily: "monospace" }}>{p.reference}</div>
+                      </div>
+                      <Pill color={p.source === "admin" ? D.orange : D.teal}>{p.source}</Pill>
+                      <Pill color={D.purple}>{PLAN_LABELS[p.plan] || p.plan}</Pill>
+                      <span style={{ fontWeight: 700, color: D.goldBright, whiteSpace: "nowrap" }}>₦{p.amountNaira.toLocaleString()}</span>
+                      <span style={{ fontSize: 10, color: D.muted, whiteSpace: "nowrap" }}>{timeAgo(p.createdAt)}</span>
                     </div>
                   ))}
                 </div>
-              </div>
+              )}
 
               {revenue.expiringSoon.length > 0 && (
                 <div className="ad-card">

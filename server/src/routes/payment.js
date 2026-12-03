@@ -132,6 +132,14 @@ router.post("/verify", requireAuth, async (req, res) => {
     });
     invalidatePremium(req.user.sub);
 
+    // Ledger row — upsert on reference so a concurrent webhook delivery of the
+    // same charge can never double-count revenue.
+    prisma.payment.upsert({
+      where: { reference },
+      update: {},
+      create: { userId: req.user.sub, reference, plan, amountNaira: amountPaid, source: "verify" },
+    }).catch((e) => console.warn("[payment] ledger write failed:", e?.message));
+
     // No new token — Supabase handles tokens. Frontend refreshes via /auth/refresh.
     res.json({ activated: true, user: updated });
   } catch (err) {
@@ -234,6 +242,13 @@ router.post("/webhook", async (req, res) => {
         },
       });
       invalidatePremium(user.id);
+
+      // Ledger row — see /verify; upsert dedupes the verify+webhook double-fire.
+      prisma.payment.upsert({
+        where: { reference },
+        update: {},
+        create: { userId: user.id, reference, plan, amountNaira: amountPaid, source: "webhook" },
+      }).catch((e) => console.warn("[payment] ledger write failed:", e?.message));
 
       console.log("Webhook: User activated", { userId: user.id, plan, reference });
     }

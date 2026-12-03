@@ -237,6 +237,8 @@ model User {
 
   aiUsageLogs       AiUsageLog[]
 
+  payments          Payment[]
+
   userProfile       UserProfile?
 
   voiceSessions     VoiceSession[]
@@ -775,11 +777,45 @@ model AiUsageLog {
 
   provider  String?
 
+  model     String?
+
   createdAt DateTime @default(now())
 
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+
+  @@index([createdAt])
+
+}
+
+// ============ PAYMENT LEDGER ============
+// Every successful activation purchase, one row per Paystack reference.
+// Before this table existed payments only overwrote user.transactionId, so
+// revenue history was structurally unrecoverable — a user who paid three
+// times counted once, expired users counted zero. Revenue stats are honest
+// only from the deploy of this table forward.
+model Payment {
+
+  id          String   @id @default(cuid())
+
+  userId      String
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  reference   String   @unique // paystack reference — dedupes /verify vs /webhook double-fire
+
+  plan        String
+
+  amountNaira Int      // whole naira, not kobo
+
+  source      String   @default("verify") // verify | webhook | admin
+
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+
+  @@index([createdAt])
 
 }
 

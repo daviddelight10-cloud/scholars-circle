@@ -1,7 +1,7 @@
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
 import { prisma } from "../db.js";
-import { requireAuth, requireRole, invalidateUserCache } from "../middleware/auth.js";
+import { requireAuth, requireAdmin, invalidateUserCache } from "../middleware/auth.js";
 import { sendPushToUsers, isPushConfigured } from "../lib/pushSender.js";
 import { logSecurityEvent } from "../lib/logger.js";
 import { invalidatePremium } from "../lib/premium.js";
@@ -29,7 +29,7 @@ const PLAN_LABELS = { days3: "3 Days", week1: "1 Week", week2: "2 Weeks", month1
 // Monthly-equivalent for MRR estimate
 const PLAN_MONTHLY = { days3: 7000, week1: 5143, month1: 4400, semester: 3833 };
 
-const admin = [requireAuth, requireRole("TEACHER")];
+const admin = [requireAuth, requireAdmin];
 
 // POST /api/admin/backfill-tags — classify existing untagged documents in
 // small batches (default 20 per call). Caller repeats until remaining = 0.
@@ -89,7 +89,7 @@ router.get("/stats", ...admin, async (_req, res) => {
     const d14 = new Date(now); d14.setDate(d14.getDate() - 14);
     const d30 = new Date(now); d30.setDate(d30.getDate() - 30);
 
-    const [users, logins30d, openReports, aiCalls30d, resourceCount, questionCount, activeSubs, pendingPayments] =
+    const [users, logins30d, openReports, aiCalls30d, resourceCount, questionCount, activeSubs, pendingPayments, revAll, rev30, payCount30, aiCallsToday] =
       await Promise.all([
         prisma.user.findMany({ select: { role: true, createdAt: true, isActivated: true, activationExpiry: true } }),
         prisma.loginEvent.findMany({ where: { createdAt: { gte: d30 } }, select: { userId: true, createdAt: true } }),
@@ -99,6 +99,10 @@ router.get("/stats", ...admin, async (_req, res) => {
         prisma.question.count(),
         prisma.user.count({ where: { isActivated: true, activationExpiry: { gt: now } } }),
         prisma.user.count({ where: { paymentStatus: "pending", transactionId: { not: null } } }),
+        prisma.payment.aggregate({ _sum: { amountNaira: true } }),
+        prisma.payment.aggregate({ where: { createdAt: { gte: d30 } }, _sum: { amountNaira: true } }),
+        prisma.payment.count({ where: { createdAt: { gte: d30 } } }),
+        prisma.aiUsageLog.count({ where: { createdAt: { gte: d1 } } }),
       ]);
 
     const byRole = { STUDENT: 0, TEACHER: 0, LECTURER: 0 };
@@ -120,6 +124,10 @@ router.get("/stats", ...admin, async (_req, res) => {
       pendingPayments,
       openReports,
       aiCalls30d,
+      aiCallsToday,
+      totalRevenue: revAll._sum.amountNaira || 0,
+      revenue30d: rev30._sum.amountNaira || 0,
+      payments30d: payCount30,
       resourceCount,
       questionCount,
       days,
@@ -149,28 +157,54 @@ router.get("/ai-usage", ...admin, async (req, res) => {
 
     const byEndpoint = {};
     const byProvider = {};
+    const byModel = {};
     const byUser = {};
     logs.forEach((l) => {
       const ep = l.endpoint || "unknown";
       byEndpoint[ep] = (byEndpoint[ep] || 0) + 1;
       const pv = l.provider || "openrouter";
       byProvider[pv] = (byProvider[pv] || 0) + 1;
+      if (l.model) byModel[l.model] = (byModel[l.model] || 0) + 1;
       byUser[l.userId] = (byUser[l.userId] || 0) + 1;
     });
 
-    const topIds = Object.entries(byUser).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id]) => id);
-    const topUsers = topIds.length
-      ? await prisma.user.findMany({ where: { id: { in: topIds } }, select: { id: true, username: true, email: true } })
+    // Plan-tier split: is AI spend coming from paying users or free-tier users?
+    // One batched fetch over every distinct caller — bounded by actual usage.
+    const callerIds = Object.keys(byUser);
+    const now = new Date();
+    const callers = callerIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: callerIds } },
+          select: { id: true, username: true, email: true, isActivated: true, activationExpiry: true, role: true },
+        })
       : [];
-    const userMap = Object.fromEntries(topUsers.map((u) => [u.id, u]));
+    const callerMap = Object.fromEntries(callers.map((u) => [u.id, u]));
+    const isPremium = (u) => u?.isActivated && u?.activationExpiry && new Date(u.activationExpiry) > now;
+    let premiumCalls = 0, freeCalls = 0;
+    callerIds.forEach((id) => {
+      if (isPremium(callerMap[id])) premiumCalls += byUser[id];
+      else freeCalls += byUser[id];
+    });
+
+    const topIds = Object.entries(byUser).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const userMap = Object.fromEntries(callers.map((u) => [u.id, u]));
 
     res.json({
       total: logs.length,
       days: dayLabels,
       perDay,
+      avgPerDay: Math.round((logs.length / days) * 10) / 10,
+      uniqueUsers: callerIds.length,
+      premiumCalls,
+      freeCalls,
       byEndpoint: Object.entries(byEndpoint).sort((a, b) => b[1] - a[1]).map(([endpoint, count]) => ({ endpoint, count })),
       byProvider,
-      topUsers: topIds.map((id) => ({ ...(userMap[id] || { id, username: "?" }), count: byUser[id] })),
+      byModel: Object.entries(byModel).sort((a, b) => b[1] - a[1]).map(([model, count]) => ({ model, count })),
+      topUsers: topIds.map(([id, count]) => ({
+        ...(userMap[id] || { id, username: "?" }),
+        count,
+        premium: !!isPremium(callerMap[id]),
+      })),
     });
   } catch (e) {
     console.error("admin/ai-usage:", e);
@@ -179,19 +213,41 @@ router.get("/ai-usage", ...admin, async (req, res) => {
 });
 
 // ─── GET /admin/revenue — subscriber + payment picture ────────────────────────
+// Two lenses, honestly separated:
+//  - Subscriber state: who's active/expired/expiring, from user rows (complete history)
+//  - Money: the Payment ledger, which only exists since its deploy — revenue
+//    figures are exact from that point forward, absent before. ledgerSince tells
+//    the UI when recording started so it can say so.
 router.get("/revenue", ...admin, async (_req, res) => {
   try {
     const now = new Date();
     const in7 = new Date(now); in7.setDate(in7.getDate() + 7);
+    const d1 = new Date(now); d1.setHours(0, 0, 0, 0);
+    const d7 = new Date(now); d7.setDate(d7.getDate() - 7);
+    const d30 = new Date(now); d30.setDate(d30.getDate() - 30);
 
-    const subs = await prisma.user.findMany({
-      where: { isActivated: true, planType: { not: null } },
-      select: {
-        id: true, username: true, email: true, planType: true,
-        paymentStatus: true, activationExpiry: true, activatedAt: true, transactionId: true,
-      },
-      orderBy: { activationExpiry: "asc" },
-    });
+    const [subs, payments, pending, totalUsers, everActivated] = await Promise.all([
+      prisma.user.findMany({
+        where: { isActivated: true, planType: { not: null } },
+        select: {
+          id: true, username: true, email: true, planType: true,
+          paymentStatus: true, activationExpiry: true, activatedAt: true, transactionId: true,
+        },
+        orderBy: { activationExpiry: "asc" },
+      }),
+      prisma.payment.findMany({
+        select: { userId: true, reference: true, plan: true, amountNaira: true, source: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.user.findMany({
+        where: { paymentStatus: "pending", transactionId: { not: null } },
+        select: { id: true, username: true, email: true, planType: true, transactionId: true, updatedAt: true },
+        orderBy: { updatedAt: "desc" },
+        take: 50,
+      }),
+      prisma.user.count({ where: { role: "STUDENT" } }),
+      prisma.user.count({ where: { activatedAt: { not: null } } }),
+    ]);
 
     const active = subs.filter((s) => s.activationExpiry && new Date(s.activationExpiry) > now);
     const expired = subs.filter((s) => !s.activationExpiry || new Date(s.activationExpiry) <= now);
@@ -204,12 +260,37 @@ router.get("/revenue", ...admin, async (_req, res) => {
       mrr += PLAN_MONTHLY[s.planType] || 0;
     });
 
-    const pending = await prisma.user.findMany({
-      where: { paymentStatus: "pending", transactionId: { not: null } },
-      select: { id: true, username: true, email: true, planType: true, transactionId: true, updatedAt: true },
-      orderBy: { updatedAt: "desc" },
-      take: 50,
+    // ── Ledger aggregations ──
+    const sum = (rows) => rows.reduce((acc, p) => acc + p.amountNaira, 0);
+    const totalRevenue = sum(payments);
+    const revenue30d = sum(payments.filter((p) => new Date(p.createdAt) >= d30));
+    const revenue7d = sum(payments.filter((p) => new Date(p.createdAt) >= d7));
+    const revenueToday = sum(payments.filter((p) => new Date(p.createdAt) >= d1));
+
+    const revenueByPlan = {};
+    const countByPlan = {};
+    payments.forEach((p) => {
+      revenueByPlan[p.plan] = (revenueByPlan[p.plan] || 0) + p.amountNaira;
+      countByPlan[p.plan] = (countByPlan[p.plan] || 0) + 1;
     });
+
+    const days = lastNDays(30);
+    const revenueSeries = days.map((day) =>
+      payments.filter((p) => dayKey(p.createdAt) === day).reduce((acc, p) => acc + p.amountNaira, 0)
+    );
+
+    // Repeat-purchase rate among ledger payers
+    const payerCounts = {};
+    payments.forEach((p) => { payerCounts[p.userId] = (payerCounts[p.userId] || 0) + 1; });
+    const payers = Object.keys(payerCounts).length;
+    const repeatPayers = Object.values(payerCounts).filter((c) => c > 1).length;
+
+    // Per-user totals for the recent-payments table + subscriber lifetime value
+    const userIds = [...new Set(payments.slice(0, 20).map((p) => p.userId))];
+    const paymentUsers = userIds.length
+      ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, username: true, email: true } })
+      : [];
+    const userMap = Object.fromEntries(paymentUsers.map((u) => [u.id, u]));
 
     res.json({
       activeCount: active.length,
@@ -220,6 +301,24 @@ router.get("/revenue", ...admin, async (_req, res) => {
       pendingVerification: pending,
       planLabels: PLAN_LABELS,
       planPrices: PLAN_PRICES,
+      // Ledger-backed money stats (exact from ledgerSince forward)
+      ledgerSince: payments.length ? payments[payments.length - 1].createdAt : null,
+      totalRevenue,
+      revenue30d,
+      revenue7d,
+      revenueToday,
+      revenueByPlan,
+      countByPlan,
+      paymentCount: payments.length,
+      days,
+      revenueSeries,
+      uniquePayers: payers,
+      repeatPayers,
+      conversionRate: totalUsers ? Math.round((everActivated / totalUsers) * 1000) / 10 : 0,
+      recentPayments: payments.slice(0, 20).map((p) => ({
+        ...p,
+        user: userMap[p.userId] || null,
+      })),
     });
   } catch (e) {
     console.error("admin/revenue:", e);
@@ -645,6 +744,18 @@ router.post("/users/:id/approve-payment", ...admin, async (req, res) => {
       select: { id: true, username: true, isActivated: true, planType: true, activationExpiry: true },
     });
     invalidatePremium(target.id);
+
+    // Ledger row for manual approvals — keyed off the user's transactionId when
+    // one exists (a real Paystack reference admin is confirming), otherwise a
+    // synthetic `admin-` reference. Priced at the standard plan price since no
+    // gateway amount exists for manual approvals.
+    const reference = target.transactionId || `admin-${target.id}-${now.getTime()}`;
+    prisma.payment.upsert({
+      where: { reference },
+      update: {},
+      create: { userId: target.id, reference, plan, amountNaira: PLAN_PRICES[plan] || 0, source: "admin" },
+    }).catch((e) => console.warn("[admin] payment ledger write failed:", e?.message));
+
     logSecurityEvent(req.user.sub, "admin_payment_approved", { targetUser: target.id, plan, bankedDaysApplied: banked }, req);
     res.json(updated);
   } catch (e) {

@@ -59,6 +59,7 @@ export async function aiRateLimit(req, res, next) {
         userId,
         endpoint,
         provider: req.body?.provider || null,
+        model: req.body?.model || null,
       },
     }).catch(() => {});
 
