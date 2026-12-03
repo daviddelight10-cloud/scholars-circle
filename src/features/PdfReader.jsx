@@ -2331,6 +2331,7 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
       const t = setTimeout(() => setAskNudge(false), 7000);
       return () => clearTimeout(t);
     }
+    else if (intro === "practice") { openStudyTools(); setStudyTab("deck"); }
     else if (intro === "chat") openChatDirect();
     else if (intro === "lecture") {
       // Practice sheet "Smart Lecture" — coachmark intro: three slides talk

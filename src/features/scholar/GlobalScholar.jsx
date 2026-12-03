@@ -81,7 +81,7 @@ const MAT_TYPE_ICON = {
   docx: "📄", txt: "📄", summary: "📋",
 };
 
-function MaterialCard({ mat, onOpen, onQuiz, onLearn }) {
+function MaterialCard({ mat, onOpen, onQuiz, onPractice }) {
   const meta = [
     mat.courseCode || mat.subject || null,
     mat.questionCount ? `${mat.questionCount} questions` : null,
@@ -107,7 +107,7 @@ function MaterialCard({ mat, onOpen, onQuiz, onLearn }) {
           <button className="gs-mat-btn primary" onClick={() => onOpen(mat)}>Open</button>
         )}
         <button className="gs-mat-btn" onClick={() => onQuiz(mat)}>Quiz me</button>
-        <button className="gs-mat-btn" onClick={() => onLearn(mat)}>Learn deeply</button>
+        <button className="gs-mat-btn" onClick={() => onPractice(mat)}>Practice</button>
       </div>
     </div>
   );
@@ -542,13 +542,31 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     haptics.light();
     window.dispatchEvent(new CustomEvent("sc-open-resource", { detail: { token } }));
   }, []);
-  const quizMaterial = useCallback((mat) => {
+  // Practice = open the document in the reader straight into its study
+  // deck — the per-document practice surface. Intro flag is consumed once
+  // by PdfReader on mount.
+  const practiceMaterial = useCallback((mat) => {
     haptics.selection();
+    try { sessionStorage.setItem("sc_reader_intro", "practice"); } catch {}
+    openMaterial(mat);
+  }, [openMaterial]);
+  // Quiz me — reuse what already exists: if this document's practice deck
+  // has questions, open the deck instead of regenerating in chat. Only an
+  // empty deck falls back to chat-side generation.
+  const quizMaterial = useCallback(async (mat) => {
+    haptics.selection();
+    try {
+      const authData = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}");
+      const res = await fetch(`${API_BASE}/resources/deck/${mat.id}`, {
+        headers: authData.authToken ? { Authorization: `Bearer ${authData.authToken}` } : {},
+        credentials: "include",
+      });
+      const d = await res.json().catch(() => ({}));
+      const count = (Array.isArray(d?.mcqData) ? d.mcqData.length : 0) + (Array.isArray(d?.generated?.mcqData) ? d.generated.mcqData.length : 0);
+      if (count > 0) { practiceMaterial(mat); return; }
+    } catch {}
     send(`Quiz me on "${mat.title}" — one mcq question at a time. Read the actual document first with read_document so the questions come from its real content, not generic knowledge.`);
-  }, [send]);
-  const learnMaterial = useCallback((mat) => {
-    routeToStudy(mat.title);
-  }, [routeToStudy]);
+  }, [send, practiceMaterial]);
 
   const stopStream = () => abortRef.current?.abort();
 
@@ -1399,7 +1417,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                       {msg.materials?.length > 0 && (
                         <div className="gs-mat-list">
                           {msg.materials.map((mat) => (
-                            <MaterialCard key={mat.id} mat={mat} onOpen={openMaterial} onQuiz={quizMaterial} onLearn={learnMaterial} />
+                            <MaterialCard key={mat.id} mat={mat} onOpen={openMaterial} onQuiz={quizMaterial} onPractice={practiceMaterial} />
                           ))}
                         </div>
                       )}

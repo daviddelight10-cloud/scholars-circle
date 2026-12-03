@@ -187,24 +187,16 @@ export async function searchMaterials(userId, query, { scope = "all", limit = 6 
           select: CARD_SELECT,
         })
       : Promise.resolve([]),
-    // Owned + bookmarked decks only — scanning every community deck's JSON
-    // doesn't scale, and personal decks are what "quiz me from my deck" means.
-    prisma.resource.findMany({
-      where: {
-        contentType: { in: ["mcq", "flashcard_deck"] },
-        OR: [
-          { uploadedBy: userId },
-          { bookmarks: { some: { userId } } },
-        ],
-      },
-      select: CARD_SELECT,
-      take: 80,
-    }).catch(() => []),
+    // Quiz decks are deliberately EXCLUDED — search surfaces documents
+    // only. "Quiz me from my deck" flows resolve decks by title through
+    // read_document instead of content search.
+    Promise.resolve([]),
   ]);
 
   // Merge candidates by id
   const byId = new Map();
   for (const r of [...metaCandidates, ...ftsCandidates, ...deckCandidates]) {
+    if (["mcq", "flashcard_deck"].includes(r.contentType)) continue; // documents only
     if (!byId.has(r.id)) byId.set(r.id, r);
   }
 
