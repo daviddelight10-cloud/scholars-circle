@@ -150,3 +150,4 @@ export const getScholarMemory = () => call("/memory");
 export const setScholarStyle = (patch) => call("/memory/style", { method: "PUT", body: patch });
 export const forgetScholarMemory = () => call("/memory", { method: "DELETE" });
 export const sendScholarFeedback = (payload) => call("/feedback", { method: "POST", body: payload });
+export const getOfflinePack = () => call("/offline-pack");

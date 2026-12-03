@@ -31,6 +31,7 @@ import {
   searchCourseContent,
   findPdfByRef,
   pastQuestions,
+  getWeakTopics,
 } from "../lib/scholarRetrieval.js";
 import {
   buildStudentContext,
@@ -246,10 +247,17 @@ Keep replies short. Praise correct reasoning specifically. If they say "just tel
 ANSWER vs TEACH: For lookups, definitions and quick questions, lead with the answer. If the student says they don't understand, is confused, asks to be taught, or wants a whole topic learned from scratch, switch to teaching: ask what they already know, build up in small steps with an analogy, and check with one mcq block before moving on.`,
 };
 
-function buildSystem({ mode, dataSaver, pidgin, context }) {
+const TONE_BLOCKS = {
+  pidgin: "light Nigerian Pidgin mixed with clear English",
+  yoruba: "Yoruba (with English for technical terms)",
+  hausa: "Hausa (with English for technical terms)",
+  igbo: "Igbo (with English for technical terms)",
+};
+
+function buildSystem({ mode, dataSaver, tone, context }) {
   let sys = AGENT_SYSTEM + NIGERIA_BLOCK + PROVENANCE_BLOCK + (MODE_BLOCKS[mode] || MODE_BLOCKS.auto);
   if (dataSaver) sys += "\nDATA SAVER: the student has limited mobile data. Keep replies under ~120 words, no layout blocks except mcq, no decorative emojis.";
-  if (pidgin) sys += "\nTONE: the student likes explanations in light Nigerian Pidgin mixed with clear English. Keep every medical/technical term in standard English; use Pidgin only for the connecting explanation. Stay respectful and accurate.";
+  if (TONE_BLOCKS[tone]) sys += `\nLANGUAGE: the student prefers explanations in ${TONE_BLOCKS[tone]}. Keep every medical/technical term, drug name, number and dose in standard English; use the preferred language only for the connecting explanation. Quiz blocks (mcq) stay fully in English so answers can be matched. If you are not confident in this language, simplify and fall back to clear English rather than risk a wrong medical statement. Stay respectful and accurate.`;
   if (context) sys += `\n\nSTUDENT CONTEXT (server-verified facts; personalise with it, never recite it unprompted):\n${context}`;
   return sys;
 }
@@ -675,7 +683,7 @@ router.post("/chat", requireAuth, aiRateLimit, async (req, res) => {
     const system = buildSystem({
       mode,
       dataSaver: dataSaver === true || ctx.style?.dataSaver === true,
-      pidgin: ctx.style?.tone === "pidgin",
+      tone: ctx.style?.tone,
       context: ctx.text,
     });
     const messages = [{ role: "system", content: system }];
@@ -797,7 +805,7 @@ router.put("/memory/style", requireAuth, async (req, res) => {
   try {
     const b = req.body || {};
     const patch = {};
-    if (["standard", "pidgin"].includes(b.tone)) patch.tone = b.tone;
+    if (["standard", "pidgin", "yoruba", "hausa", "igbo"].includes(b.tone)) patch.tone = b.tone;
     if (["auto", "tutor", "quick"].includes(b.tutorMode)) patch.tutorMode = b.tutorMode;
     if (typeof b.dataSaver === "boolean") patch.dataSaver = b.dataSaver;
     if (!Object.keys(patch).length) return res.status(400).json({ error: "Nothing to update" });
@@ -810,6 +818,45 @@ router.delete("/memory", requireAuth, async (req, res) => {
     await wipeMemory(req.user.sub);
     res.json({ ok: true });
   } catch { res.status(500).json({ error: "Failed to clear memory" }); }
+});
+
+// Offline pack — a compact bundle the phone stores for review without data
+// (flashcards due first, past questions biased to weak topics and the
+// student's own department). Study content only; no account data.
+router.get("/offline-pack", requireAuth, async (req, res) => {
+  try {
+    const userId = req.user.sub;
+    const items = await prisma.pdfReviewItem.findMany({
+      where: { userId, itemType: "flashcard", flashcardId: { not: null } },
+      orderBy: { dueAt: "asc" },
+      take: 40,
+      select: { flashcardId: true, topic: true },
+    });
+    const cards = items.length
+      ? await prisma.pdfFlashcard.findMany({ where: { id: { in: items.map((i) => i.flashcardId) }, userId }, select: { id: true, front: true, back: true } })
+      : [];
+    const topicOf = new Map(items.map((i) => [i.flashcardId, i.topic]));
+    const flashcards = cards.map((c) => ({ id: c.id, front: c.front, back: c.back, topic: topicOf.get(c.id) || null }));
+
+    const weak = await getWeakTopics(userId, 4).catch(() => []);
+    const seen = new Set();
+    const questions = [];
+    const take = async (topic, limit) => {
+      const { results } = await pastQuestions(userId, topic, { limit });
+      for (const q of results) {
+        const key = q.question;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        questions.push(q);
+      }
+    };
+    for (const w of weak) await take(w.topic, 6);
+    if (questions.length < 20) await take("", 20 - questions.length);
+    res.json({ generatedAt: new Date().toISOString(), flashcards, questions: questions.slice(0, 30) });
+  } catch (e) {
+    console.error("[scholar] offline-pack:", e.message);
+    res.status(500).json({ error: "Couldn't build the offline pack" });
+  }
 });
 
 // Thumbs on answers — the only quality signal the orb has.

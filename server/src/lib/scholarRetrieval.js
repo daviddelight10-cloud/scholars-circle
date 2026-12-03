@@ -614,13 +614,19 @@ export async function pastQuestions(userId, topic, { year, limit = 5 } = {}) {
   };
   const rows = await prisma.question.findMany({
     where, take: 40,
-    select: { id: true, topic: true, question: true, optionA: true, optionB: true, optionC: true, optionD: true, answerIndex: true, difficulty: true, year: true, explanation: true, subject: { select: { label: true } } },
+    select: { id: true, topic: true, question: true, optionA: true, optionB: true, optionC: true, optionD: true, answerIndex: true, difficulty: true, year: true, explanation: true, subject: { select: { label: true, departmentId: true } } },
   }).catch(() => []);
   if (!rows.length) return { results: [] };
-  const seen = await prisma.questionAttempt.findMany({ where: { userId, questionId: { in: rows.map((r) => r.id) } }, select: { questionId: true, everCorrect: true } }).catch(() => []);
+  const [seen, myDept] = await Promise.all([
+    prisma.questionAttempt.findMany({ where: { userId, questionId: { in: rows.map((r) => r.id) } }, select: { questionId: true, everCorrect: true } }).catch(() => []),
+    prisma.userDepartment.findUnique({ where: { userId }, select: { departmentId: true } }).catch(() => null),
+  ]);
   const attempted = new Map(seen.map((a) => [a.questionId, a.everCorrect]));
+  // Own-department questions first (per-school/department relevance), then
+  // unseen → missed → already-correct.
+  const deptRank = (r) => (myDept?.departmentId && r.subject?.departmentId === myDept.departmentId ? 0 : 1);
   const rank = (r) => (!attempted.has(r.id) ? 0 : attempted.get(r.id) ? 2 : 1);
-  rows.sort((a, b) => rank(a) - rank(b) || Math.random() - 0.5);
+  rows.sort((a, b) => deptRank(a) - deptRank(b) || rank(a) - rank(b) || Math.random() - 0.5);
   return {
     results: rows.slice(0, limit).map((r) => ({
       subject: r.subject?.label || null, topic: r.topic, year: r.year, difficulty: r.difficulty,

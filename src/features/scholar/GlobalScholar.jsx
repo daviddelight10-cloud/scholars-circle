@@ -5,7 +5,8 @@ import MarkdownText from "../../components/MarkdownText.jsx";
 import McqCard from "../../components/McqCard.jsx";
 import { parseMcqSegments } from "../../lib/mcqBlocks.js";
 import { callAIMultimodalStream } from "../../lib/aiClient.js";
-import { scholarChat, loadChatHistory, saveChatHistory, getScholarMemory, setScholarStyle, forgetScholarMemory, sendScholarFeedback } from "../../lib/scholarApi.js";
+import { scholarChat, loadChatHistory, saveChatHistory, getScholarMemory, setScholarStyle, forgetScholarMemory, sendScholarFeedback, getOfflinePack } from "../../lib/scholarApi.js";
+import OfflinePractice from "./OfflinePractice.jsx";
 import { extractFileText } from "../../lib/extractFileText.js";
 import { downscaleImage, readFileAsDataUrl } from "../../lib/imageUtils.js";
 import { haptics } from "../../lib/haptics.js";
@@ -81,7 +82,7 @@ const MAT_TYPE_ICON = {
   docx: "📄", txt: "📄", summary: "📋",
 };
 
-function MaterialCard({ mat, onOpen, onQuiz, onPractice }) {
+function MaterialCard({ mat, onOpen, onQuiz, onPractice, onShare }) {
   const meta = [
     mat.courseCode || mat.subject || null,
     mat.questionCount ? `${mat.questionCount} questions` : null,
@@ -108,12 +109,29 @@ function MaterialCard({ mat, onOpen, onQuiz, onPractice }) {
         )}
         <button className="gs-mat-btn" onClick={() => onQuiz(mat)}>Quiz me</button>
         <button className="gs-mat-btn" onClick={() => onPractice(mat)}>Practice</button>
+        {mat.shareToken && <button className="gs-mat-btn" onClick={() => onShare?.(mat)}>Share</button>}
       </div>
     </div>
   );
 }
 
-function ActionResultCard({ action, onOpen }) {
+// WhatsApp is where Nigerian students actually study together — one tap shares
+// an answer, a material, or a practice challenge as a ready-to-send message.
+const appOrigin = () => (typeof window !== "undefined" ? window.location.origin : "");
+const toWhatsApp = (text) => {
+  try { window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener"); } catch {}
+};
+const answerShareText = (content) => {
+  const clean = String(content || "")
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/\*\*(.+?)\*\*/g, "*$1*")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const body = clean.length > 650 ? `${clean.slice(0, 650).replace(/\s+\S*$/, "")}…` : clean;
+  return `${body}\n\n— Scholar · Scholars' Circle ${appOrigin()}`;
+};
+
+function ActionResultCard({ action, onOpen, onShare }) {
   return (
     <div className="gs-mat-card gs-action-card">
       <div className="gs-mat-head">
@@ -131,6 +149,9 @@ function ActionResultCard({ action, onOpen }) {
         <button className="gs-mat-btn primary" onClick={() => onOpen(action)}>
           {action.kind === "practice_questions" ? "Start practicing" : action.kind === "open_course" ? "Open course" : "Open"}
         </button>
+        {action.kind === "practice_questions" && action.shareToken && (
+          <button className="gs-mat-btn" onClick={() => onShare?.(action)}>Challenge a friend</button>
+        )}
       </div>
     </div>
   );
@@ -218,6 +239,11 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [memoryText, setMemoryText] = useState("");
   const histLoadedRef = useRef(false);
+  // Offline pack — flashcards + past questions stored on the phone.
+  const [offlinePack, setOfflinePack] = useState(() => { try { return JSON.parse(localStorage.getItem("sc_orb_offline_pack") || "null"); } catch { return null; } });
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  const [packBusy, setPackBusy] = useState(false);
+  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [seen, setSeen] = useState(() => {
     try { return !!localStorage.getItem(SEEN_KEY); } catch { return true; }
   });
@@ -460,6 +486,10 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     const att = attach;
     const trimmed = (text || "").trim();
     if ((!trimmed && !att) || loading) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setError(offlinePack ? "You're offline — open 🧠 → Offline practice to keep studying, or reconnect to chat." : "You're offline. Reconnect to chat — and download an offline pack next time (🧠 menu).");
+      return;
+    }
     const images = att?.type === "img" ? [att.dataUrl] : (att?.images || []).slice(0, 3);
     const docCtx = att?.type === "doc" && att.text
       ? `\n\nATTACHED DOCUMENT "${att.name}":\n${att.text.slice(0, 8000)}`
@@ -520,7 +550,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     } finally {
       setLoading(false);
     }
-  }, [loading, messages, studyCtx, attach, streamAnswer, moodToday, tutorMode, dataSaver]);
+  }, [loading, messages, studyCtx, attach, streamAnswer, moodToday, tutorMode, dataSaver, offlinePack]);
 
   // Typed input only — a "teach me X" question wants the full AI Tutor with
   // the topic prefilled, not a chat bubble. Card/chip prompts skip this.
@@ -669,6 +699,57 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
       haptics.error();
     }
   }, []);
+
+  const shareMaterial = useCallback((mat) => {
+    if (!mat.shareToken) return;
+    haptics.light();
+    toWhatsApp(`📚 ${mat.title} — on Scholars' Circle: ${appOrigin()}/resources/${mat.shareToken}`);
+  }, []);
+  const shareAction = useCallback((a) => {
+    if (!a.shareToken) return;
+    haptics.light();
+    toWhatsApp(`🧠 I'm practicing "${a.resourceTitle || "this set"}"${a.count ? ` (${a.count} questions)` : ""} on Scholars' Circle. Think you can beat me? ${appOrigin()}/resources/${a.shareToken}`);
+  }, []);
+  const shareAnswer = useCallback((msg) => {
+    haptics.light();
+    toWhatsApp(answerShareText(msg.content));
+  }, []);
+
+  const downloadPack = useCallback(async () => {
+    if (packBusy) return;
+    setPackBusy(true);
+    try {
+      const pack = await getOfflinePack();
+      localStorage.setItem("sc_orb_offline_pack", JSON.stringify(pack));
+      setOfflinePack(pack);
+      haptics.success();
+    } catch {
+      setError("Couldn't download the offline pack — check your connection and try again.");
+      haptics.error();
+    } finally {
+      setPackBusy(false);
+    }
+  }, [packBusy]);
+
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, []);
+
+  // Keep an existing pack fresh without being asked — only while online and
+  // only when it is over 12 hours old, so it costs a handful of KB a day.
+  useEffect(() => {
+    if (!open || !online || !offlinePack?.generatedAt || packBusy) return;
+    if (Date.now() - new Date(offlinePack.generatedAt).getTime() < 12 * 3600 * 1000) return;
+    getOfflinePack().then((pack) => {
+      try { localStorage.setItem("sc_orb_offline_pack", JSON.stringify(pack)); } catch {}
+      setOfflinePack(pack);
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, online]);
 
   const openCourse = useCallback((action) => {
     const token = action.shareToken || action.token;
@@ -1306,6 +1387,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
             }}
             role="dialog" aria-label="Scholar chat"
           >
+            {offlineOpen && offlinePack && <OfflinePractice pack={offlinePack} onClose={() => setOfflineOpen(false)} />}
             {isMobile && (
               <div
                 style={s.grabStrip}
@@ -1418,6 +1500,12 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
               </span>
             </div>
 
+            {!online && (
+              <div style={{ padding: "8px 16px", fontSize: 12, background: "rgba(245,166,35,0.1)", borderBottom: "1px solid rgba(245,166,35,0.35)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                <span style={{ flex: 1 }}>You're offline.{offlinePack ? " Your saved pack still works." : ""}</span>
+                {offlinePack && <button style={{ ...s.msgActionBtn, color: "var(--app-accent)", borderColor: "var(--app-accent)" }} onClick={() => setOfflineOpen(true)}>Practice offline</button>}
+              </div>
+            )}
             {prefsOpen && (
               <div style={{ padding: "11px 16px 12px", borderBottom: "1px solid var(--app-line-strong)", background: "var(--app-tint-low, rgba(255,255,255,0.03))", fontSize: 12, color: "var(--app-text)", flexShrink: 0, maxHeight: "46%", overflowY: "auto" }}>
                 <div style={{ fontWeight: 800, marginBottom: 6 }}>How should I teach?</div>
@@ -1434,10 +1522,33 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                   <span>Data saver <span style={{ color: "var(--app-dim)" }}>· shorter replies</span></span>
                   <input type="checkbox" checked={dataSaver} onChange={(e) => updatePref({ dataSaver: e.target.checked })} />
                 </label>
-                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, cursor: "pointer" }}>
-                  <span>Pidgin explanations <span style={{ color: "var(--app-dim)" }}>· terms stay in English</span></span>
-                  <input type="checkbox" checked={tone === "pidgin"} onChange={(e) => updatePref({ tone: e.target.checked ? "pidgin" : "standard" })} />
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, gap: 8 }}>
+                  <span>Explain in <span style={{ color: "var(--app-dim)" }}>· terms stay English</span></span>
+                  <select value={tone} onChange={(e) => updatePref({ tone: e.target.value })}
+                    style={{ background: "var(--app-card)", color: "var(--app-text)", border: "1px solid var(--app-line-strong)", borderRadius: 8, padding: "5px 8px", fontSize: 12, fontFamily: "inherit" }}>
+                    <option value="standard">English</option>
+                    <option value="pidgin">Pidgin</option>
+                    <option value="yoruba">Yorùbá (beta)</option>
+                    <option value="hausa">Hausa (beta)</option>
+                    <option value="igbo">Igbo (beta)</option>
+                  </select>
                 </label>
+                <div style={{ fontWeight: 800, marginBottom: 4 }}>Offline pack</div>
+                <div style={{ color: "var(--app-dim)", lineHeight: 1.5, marginBottom: 7 }}>
+                  {offlinePack
+                    ? `${offlinePack.flashcards?.length || 0} flashcards · ${offlinePack.questions?.length || 0} questions · saved ${new Date(offlinePack.generatedAt).toLocaleDateString()}`
+                    : "Download flashcards and past questions to practice with no data or network."}
+                </div>
+                <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+                  <button onClick={downloadPack} disabled={packBusy || !online} style={{ ...s.msgActionBtn, flex: 1, padding: "6px 4px", fontWeight: 700 }}>
+                    {packBusy ? "Downloading…" : offlinePack ? "Refresh pack" : "Download pack"}
+                  </button>
+                  {offlinePack && (
+                    <button onClick={() => { setOfflineOpen(true); setPrefsOpen(false); }} style={{ ...s.msgActionBtn, flex: 1, padding: "6px 4px", fontWeight: 700, borderColor: "var(--app-accent)", color: "var(--app-accent)" }}>
+                      Practice offline
+                    </button>
+                  )}
+                </div>
                 <div style={{ fontWeight: 800, marginBottom: 4 }}>What I remember about you</div>
                 <div style={{ color: memoryText ? "var(--app-text)" : "var(--app-dim)", lineHeight: 1.5, marginBottom: 7 }}>
                   {memoryText || "Nothing yet — I learn what you study and what's hard as we chat."}
@@ -1538,14 +1649,14 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                       {msg.materials?.length > 0 && (
                         <div className="gs-mat-list">
                           {msg.materials.map((mat) => (
-                            <MaterialCard key={mat.id} mat={mat} onOpen={openMaterial} onQuiz={quizMaterial} onPractice={practiceMaterial} />
+                            <MaterialCard key={mat.id} mat={mat} onOpen={openMaterial} onQuiz={quizMaterial} onPractice={practiceMaterial} onShare={shareMaterial} />
                           ))}
                         </div>
                       )}
                       {msg.actions?.length > 0 && (
                         <div className="gs-mat-list">
                           {msg.actions.map((action, k) => (
-                            <ActionResultCard key={k} action={action} onOpen={action.kind === "open_course" ? openCourse : openMaterial} />
+                            <ActionResultCard key={k} action={action} onOpen={action.kind === "open_course" ? openCourse : openMaterial} onShare={shareAction} />
                           ))}
                         </div>
                       )}
@@ -1562,6 +1673,9 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                         <div style={s.msgActions}>
                           <button style={s.msgActionBtn} onClick={() => copyMessage(i, msg)} aria-label="Copy answer">
                             {copiedIdx === i ? "✓ Copied" : "📋 Copy"}
+                          </button>
+                          <button style={s.msgActionBtn} onClick={() => shareAnswer(msg)} aria-label="Share this answer on WhatsApp">
+                            ↗ WhatsApp
                           </button>
                           <button
                             style={{ ...s.msgActionBtn, ...(msg.fb === 1 ? { color: "#3DD68C", borderColor: "#3DD68C" } : {}) }}
