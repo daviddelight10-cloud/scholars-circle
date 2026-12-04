@@ -72,6 +72,11 @@ const looksLearnable = (q) => {
   return t.length >= 4 && t.length <= 80 && !COMMAND_START.test(t);
 };
 
+// Photos per chat message — a 2-4 page scanned past question is the real
+// use case. Vision cost scales linearly with count, and the proxy body is
+// capped, so 4 is the deliberate ceiling.
+const MAX_PHOTOS = 4;
+
 // ── Agent material/action cards ───────────────────────────────────────────
 // Rendered inside assistant bubbles when the agent's tools surface real
 // materials or generate content. The whole point of the agentic orb: the
@@ -490,14 +495,14 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
       setError(offlinePack ? "You're offline — open 🧠 → Offline practice to keep studying, or reconnect to chat." : "You're offline. Reconnect to chat — and download an offline pack next time (🧠 menu).");
       return;
     }
-    const images = att?.type === "img" ? [att.dataUrl] : (att?.images || []).slice(0, 3);
+    const images = att?.type === "img" ? (att.photos || []).map((p) => p.dataUrl) : (att?.images || []).slice(0, 3);
     const docCtx = att?.type === "doc" && att.text
       ? `\n\nATTACHED DOCUMENT "${att.name}":\n${att.text.slice(0, 8000)}`
       : "";
     const imgHint = images.length
-      ? "\n\n[The student attached image(s) — read them carefully and ground your answer in what they show.]"
+      ? `\n\n[The student attached ${images.length} image${images.length > 1 ? "s" : ""} — read each one carefully, treat them as one continuous question/document when they look like sequential pages, and ground your answer in what they show.]`
       : "";
-    const content = trimmed || (att.type === "img" ? "What's in this photo?" : `Here's my document: ${att.name}`);
+    const content = trimmed || (att.type === "img" ? (images.length > 1 ? "What's in these photos?" : "What's in this photo?") : `Here's my document: ${att.name}`);
     lastActiveRef.current = Date.now();
     setSleepy(false);
     setMessages((prev) => [...prev, {
@@ -601,25 +606,76 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
 
   const stopStream = () => abortRef.current?.abort();
 
-  // File pickers — camera/gallery photos go straight to vision; documents get
-  // client-side text extraction (scanned PDFs fall back to page images).
-  const pickFile = async (file, kind) => {
-    if (!file) return;
+  // Photo attachments ACCUMULATE up to MAX_PHOTOS — the real use case is a
+  // multi-page scanned past question: snap page 1, snap page 2, send them
+  // together. The strip UI shows each one removable before sending.
+  const addPhotos = async (files) => {
+    const list = [...(files || [])].filter(Boolean);
+    if (!list.length) return;
     setAttachMenu(false);
     setAttachBusy(true);
     setError(null);
     try {
-      if (kind === "img") {
-        const dataUrl = await downscaleImage(file).catch(() => readFileAsDataUrl(file));
-        setAttach({ type: "img", name: file.name, dataUrl });
+      const read = [];
+      for (const f of list) {
+        const dataUrl = await downscaleImage(f).catch(() => readFileAsDataUrl(f));
+        read.push({ name: f.name || "photo", dataUrl });
+      }
+      const existingCount = attach?.type === "img" ? attach.photos.length : 0;
+      setAttach((prev) => {
+        const existing = prev?.type === "img" ? prev.photos : [];
+        const room = Math.max(0, MAX_PHOTOS - existing.length);
+        const merged = [...existing, ...read.slice(0, room)];
+        return merged.length ? { type: "img", photos: merged } : prev;
+      });
+      if (existingCount + read.length > MAX_PHOTOS) {
+        setError(`Max ${MAX_PHOTOS} photos per message — extra ones were left out.`);
       } else {
-        const out = await extractFileText(file, 3);
-        // Picked an image through the doc input — treat it as a photo.
-        if (!out.text && out.images?.length) {
-          setAttach({ type: "img", name: file.name, dataUrl: out.images[0] });
-        } else {
-          setAttach({ type: "doc", name: file.name, text: out.text || "", images: out.images || [] });
+        haptics.success();
+      }
+      inputRef.current?.focus();
+    } catch (err) {
+      setError(err.message || "Couldn't read that photo.");
+      haptics.error();
+    } finally {
+      setAttachBusy(false);
+    }
+  };
+
+  const removePhoto = (idx) => {
+    setAttach((prev) => {
+      if (prev?.type !== "img") return prev;
+      const photos = prev.photos.filter((_, x) => x !== idx);
+      return photos.length ? { ...prev, photos } : null;
+    });
+  };
+
+  // File pickers — camera/gallery photos go straight to vision; documents get
+  // client-side text extraction (scanned PDFs fall back to page images).
+  const pickFile = async (file, kind) => {
+    if (!file) return;
+    if (kind === "img") return addPhotos([file]);
+    setAttachMenu(false);
+    setAttachBusy(true);
+    setError(null);
+    try {
+      const out = await extractFileText(file, 3);
+      // Picked an image (or a fully scanned PDF) through the doc input —
+      // treat its page images as photos, same accumulation rules.
+      if (!out.text && out.images?.length) {
+        const scanned = out.images.map((dataUrl) => ({ name: file.name, dataUrl }));
+        const existingCount = attach?.type === "img" ? attach.photos.length : 0;
+        setAttach((prev) => {
+          const existing = prev?.type === "img" ? prev.photos : [];
+          const room = Math.max(0, MAX_PHOTOS - existing.length);
+          const merged = [...existing, ...scanned.slice(0, room)];
+          return merged.length ? { type: "img", photos: merged } : prev;
+        });
+        if (existingCount + scanned.length > MAX_PHOTOS) {
+          setError(`Max ${MAX_PHOTOS} photos per message — extra pages were left out.`);
         }
+      } else {
+        setAttach({ type: "doc", name: file.name, text: out.text || "", images: out.images || [] });
       }
       haptics.success();
       inputRef.current?.focus();
@@ -1600,12 +1656,21 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                   {msg.role === "assistant" && <AiOrb size={19} state={msg.streaming ? "speaking" : undefined} style={{ marginTop: 3 }} />}
                   {msg.role === "user" ? (
                     <>
-                      {msg.images?.[0] && (
-                        <img
-                          src={msg.images[0]}
-                          alt={msg.docName || "attachment"}
-                          style={{ display: "block", maxWidth: "100%", maxHeight: 150, borderRadius: 10, marginBottom: 6 }}
-                        />
+                      {msg.images?.length > 0 && (
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+                          {msg.images.map((src, xi) => (
+                            <img
+                              key={xi}
+                              src={src}
+                              alt={msg.docName || `attachment ${xi + 1}`}
+                              style={{
+                                display: "block", borderRadius: 10, objectFit: "cover",
+                                maxWidth: msg.images.length > 1 ? "calc(50% - 3px)" : "100%",
+                                maxHeight: msg.images.length > 1 ? 110 : 150,
+                              }}
+                            />
+                          ))}
+                        </div>
                       )}
                       {msg.docName && (
                         <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.75, marginBottom: 4 }}>
@@ -1730,31 +1795,60 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
 
             {(attach || attachBusy) && (
               <div style={s.attachRow}>
-                <span style={s.attachChip}>
-                  {attachBusy ? (
-                    <>
-                      <span className="gs-typing" style={{ color: "var(--app-dim)" }}><i /><i /><i /></span>
-                      Reading your file…
-                    </>
-                  ) : attach.type === "img" ? (
-                    <>
-                      <img src={attach.dataUrl} alt="" style={{ width: 24, height: 24, borderRadius: 7, objectFit: "cover" }} />
-                      <span style={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{attach.name}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span style={{ fontSize: 15 }}>📄</span>
-                      <span style={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{attach.name}</span>
-                    </>
-                  )}
-                  {!attachBusy && (
+                {attachBusy ? (
+                  <span style={s.attachChip}>
+                    <span className="gs-typing" style={{ color: "var(--app-dim)" }}><i /><i /><i /></span>
+                    Reading your file…
+                  </span>
+                ) : attach?.type === "img" ? (
+                  <>
+                    {attach.photos.map((p, pi) => (
+                      <span key={pi} style={{ position: "relative", display: "inline-block", animation: "gs-fade-in-up 0.2s ease both" }}>
+                        <img
+                          src={p.dataUrl}
+                          alt={p.name || `photo ${pi + 1}`}
+                          style={{ display: "block", width: 46, height: 46, borderRadius: 10, objectFit: "cover", border: "1px solid rgba(245,166,35,0.35)" }}
+                        />
+                        <button
+                          onClick={() => removePhoto(pi)}
+                          aria-label={`Remove photo ${pi + 1}`}
+                          style={{
+                            position: "absolute", top: -6, right: -6, width: 18, height: 18, borderRadius: "50%",
+                            border: "1px solid var(--app-line-strong)", background: "var(--app-card2)", color: "var(--app-dim)",
+                            fontSize: 9, lineHeight: 1, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                            padding: 0, fontFamily: "inherit",
+                          }}
+                        >✕</button>
+                      </span>
+                    ))}
+                    {attach.photos.length < MAX_PHOTOS ? (
+                      <button
+                        className="gs-attachopt"
+                        onClick={() => imgRef.current?.click()}
+                        aria-label="Add another photo"
+                        title="Add another photo"
+                        style={{
+                          width: 46, height: 46, borderRadius: 10, cursor: "pointer", fontFamily: "inherit",
+                          border: "1.5px dashed rgba(245,166,35,0.45)", background: "rgba(245,166,35,0.06)",
+                          color: "var(--app-accent)", fontSize: 18, fontWeight: 700,
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                        }}
+                      >+</button>
+                    ) : (
+                      <span style={{ fontSize: 10, color: "var(--app-faint)", alignSelf: "center" }}>max {MAX_PHOTOS}</span>
+                    )}
+                  </>
+                ) : attach ? (
+                  <span style={s.attachChip}>
+                    <span style={{ fontSize: 15 }}>📄</span>
+                    <span style={{ maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{attach.name}</span>
                     <button
                       onClick={() => setAttach(null)}
                       aria-label="Remove attachment"
                       style={{ background: "none", border: "none", color: "var(--app-dim)", fontSize: 12, cursor: "pointer", padding: "2px 3px", fontFamily: "inherit" }}
                     >✕</button>
-                  )}
-                </span>
+                  </span>
+                ) : null}
                 {!attachBusy && attach?.type === "doc" && (attach.text || attach.images?.length > 0) && (
                   <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {[
@@ -1787,12 +1881,22 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                 style={s.textarea}
                 className="gs-input"
                 rows={1}
-                placeholder={attach ? `Ask about ${attach.type === "img" ? "this photo" : attach.name}…` : messages.length === 0 ? "Ask Scholar anything — or “teach me …”" : "Ask a follow-up…"}
+                placeholder={attach ? `Ask about ${attach.type === "img" ? (attach.photos.length > 1 ? `these ${attach.photos.length} photos` : "this photo") : attach.name}…` : messages.length === 0 ? "Ask Scholar anything — or “teach me …”" : "Ask a follow-up…"}
                 value={input}
                 onChange={(e) => {
                   setInput(e.target.value);
                   e.target.style.height = "auto";
                   e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
+                }}
+                onPaste={(e) => {
+                  // Screenshots paste straight in — students capture past
+                  // questions constantly. Only intercept when an image is
+                  // actually on the clipboard; text paste is untouched.
+                  const items = [...(e.clipboardData?.items || [])].filter((it) => it.type.startsWith("image/"));
+                  if (!items.length) return;
+                  e.preventDefault();
+                  const files = items.map((it) => it.getAsFile()).filter(Boolean);
+                  if (files.length) addPhotos(files);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
@@ -1825,7 +1929,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                 <div style={s.attachMenu} role="menu" aria-label="Attach to chat">
                   {[
                     { icon: "📷", label: "Take a photo", sub: "Notes, textbook, problem", ref: camRef },
-                    { icon: "🖼️", label: "Photo library", sub: "Pick from your gallery", ref: imgRef },
+                    { icon: "🖼️", label: "Photo library", sub: "Pick several — up to 4", ref: imgRef },
                     { icon: "📄", label: "Document", sub: "PDF, Word, slides, notes", ref: docRef },
                   ].map((o) => (
                     <button key={o.label} className="gs-attachopt" style={s.attachOpt} onClick={() => o.ref.current?.click()}>
@@ -1838,7 +1942,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                     </button>
                   ))}
                   <div style={{ fontSize: 10, color: "var(--app-faint)", padding: "4px 12px 8px", lineHeight: 1.4 }}>
-                    Snap your notes or a past question — Scholar reads it with you.
+                    Snap your notes or a past question — add up to {MAX_PHOTOS} photos (or paste a screenshot) and Scholar reads them together.
                   </div>
                 </div>
               </>
@@ -1846,8 +1950,8 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
 
             <input ref={camRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }}
               onChange={(e) => { pickFile(e.target.files?.[0], "img"); e.target.value = ""; }} />
-            <input ref={imgRef} type="file" accept="image/*" style={{ display: "none" }}
-              onChange={(e) => { pickFile(e.target.files?.[0], "img"); e.target.value = ""; }} />
+            <input ref={imgRef} type="file" accept="image/*" multiple style={{ display: "none" }}
+              onChange={(e) => { addPhotos(e.target.files); e.target.value = ""; }} />
             <input ref={docRef} type="file" accept=".pdf,.docx,.txt,.md,.pptx,image/*" style={{ display: "none" }}
               onChange={(e) => { pickFile(e.target.files?.[0], "doc"); e.target.value = ""; }} />
           </div>
