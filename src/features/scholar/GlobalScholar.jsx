@@ -5,7 +5,7 @@ import MarkdownText from "../../components/MarkdownText.jsx";
 import McqCard from "../../components/McqCard.jsx";
 import { parseMcqSegments } from "../../lib/mcqBlocks.js";
 import { callAIMultimodalStream } from "../../lib/aiClient.js";
-import { scholarChat, loadChatHistory, saveChatHistory, getScholarMemory, setScholarStyle, forgetScholarMemory, sendScholarFeedback, getOfflinePack } from "../../lib/scholarApi.js";
+import { scholarChat, getScholarMemory, setScholarStyle, forgetScholarMemory, sendScholarFeedback, getOfflinePack, listConversations, createConversation, loadConversation, saveConversation, deleteConversation } from "../../lib/scholarApi.js";
 import OfflinePractice from "./OfflinePractice.jsx";
 import { extractFileText } from "../../lib/extractFileText.js";
 import { downscaleImage, readFileAsDataUrl } from "../../lib/imageUtils.js";
@@ -228,6 +228,8 @@ function detectEmotion(text) {
 export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "dark" }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
+  const messagesRef = useRef([]);
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -244,6 +246,13 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [memoryText, setMemoryText] = useState("");
   const histLoadedRef = useRef(false);
+  // Multi-conversation state — convId drives where debounced saves land;
+  // convSwitchRef blocks saves while a different thread is being swapped in.
+  const [convId, setConvId] = useState(null);
+  const [convList, setConvList] = useState([]);
+  const [histOpen, setHistOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const convSwitchRef = useRef(false);
   // Offline pack — flashcards + past questions stored on the phone.
   const [offlinePack, setOfflinePack] = useState(() => { try { return JSON.parse(localStorage.getItem("sc_orb_offline_pack") || "null"); } catch { return null; } });
   const [offlineOpen, setOfflineOpen] = useState(false);
@@ -387,10 +396,40 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     return t;
   }, [dueCount, exam, weak, userName]);
 
-  const scrollBottom = useCallback(() => {
+  // Proximity-aware autoscroll — the typewriter reveal ticks ~40×/s, so an
+  // unconditional scroll-to-bottom makes it physically impossible to scroll
+  // up and re-read mid-answer. Instead: autoscroll only while the user is
+  // already near the bottom; scrolling up disengages and a ↓ pill offers the
+  // jump back. Sending a message re-sticks (you always want your own send
+  // pinned).
+  const stuckRef = useRef(true);
+  const [newBelow, setNewBelow] = useState(false);
+
+  const scrollBottom = useCallback((force = false) => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (!force && !stuckRef.current) { setNewBelow(true); return; }
+    el.scrollTop = el.scrollHeight;
+    stuckRef.current = true;
+    setNewBelow(false);
   }, []);
+
+  const onThreadScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const stuck = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+    stuckRef.current = stuck;
+    if (stuck) setNewBelow(false);
+  }, []);
+
+  // Land at the latest message when the sheet opens with a loaded history —
+  // reopening a conversation should pick up where it ended, not at the top.
+  useEffect(() => {
+    if (!open) return;
+    stuckRef.current = true;
+    const t = setTimeout(() => scrollBottom(true), 60);
+    return () => clearTimeout(t);
+  }, [open, scrollBottom]);
 
   // One-shot mascot reaction on the live orbs — auto-clears so one-shot
   // keyframes can replay on the next trigger. Declared before the send/stream
@@ -505,11 +544,17 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     const content = trimmed || (att.type === "img" ? (images.length > 1 ? "What's in these photos?" : "What's in this photo?") : `Here's my document: ${att.name}`);
     lastActiveRef.current = Date.now();
     setSleepy(false);
+    setHistOpen(false);
     setMessages((prev) => [...prev, {
       role: "user", content,
       images: images.length ? images : undefined,
       docName: att?.type === "doc" ? att.name : undefined,
     }]);
+    // Your own send always pins to the bottom — and since stuckRef is set,
+    // the streaming answer keeps autoscrolling until you scroll away.
+    stuckRef.current = true;
+    setNewBelow(false);
+    setTimeout(() => scrollBottom(true), 30);
     setAttach(null);
     setAttachMenu(false);
     setInput("");
@@ -555,7 +600,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     } finally {
       setLoading(false);
     }
-  }, [loading, messages, studyCtx, attach, streamAnswer, moodToday, tutorMode, dataSaver, offlinePack]);
+  }, [loading, messages, studyCtx, attach, streamAnswer, scrollBottom, moodToday, tutorMode, dataSaver, offlinePack]);
 
   // Typed input only — a "teach me X" question wants the full AI Tutor with
   // the topic prefilled, not a chat bubble. Card/chip prompts skip this.
@@ -695,16 +740,90 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     send(lastUser.content);
   };
 
+  // Flush the outgoing thread before swapping — the debounced saver is
+  // cancelled by the switch, so without this the last few seconds of the
+  // conversation would silently never persist.
+  const flushThread = useCallback(() => {
+    if (!convId || !histLoadedRef.current) return;
+    const rows = messagesRef.current
+      .filter((m) => !m.streaming)
+      .map(({ role, content, materials, actions }) => ({ role, content, materials, actions }));
+    if (rows.length) saveConversation(convId, rows).catch(() => {});
+  }, [convId]);
+
+  // New chat — spawns a FRESH conversation rather than wiping. The old one is
+  // already saved server-side and stays reachable in the history drawer.
   const clearChat = () => {
     if (!confirmClear) { setConfirmClear(true); return; }
+    flushThread();
     sessionRef.current += 1;
     abortRef.current?.abort();
+    convSwitchRef.current = true;
     setMessages([]);
     setQuizResults({});
     setQuizStats({ answered: 0, correct: 0 });
     setError(null);
     setConfirmClear(false);
+    setHistOpen(false);
+    createConversation().then((row) => {
+      setConvId(row.id);
+      setConvList((prev) => [{ id: row.id, title: "New chat", updatedAt: row.updatedAt, count: 0, preview: "" }, ...prev.filter((c) => c.count > 0 && c.id !== row.id)]);
+      convSwitchRef.current = false;
+    }).catch(() => { convSwitchRef.current = false; });
   };
+
+  // Swap in a saved conversation — blocks the debounced save mid-swap so the
+  // outgoing thread can't overwrite the incoming one.
+  const openConversation = useCallback((id) => {
+    if (!id || id === convId) { setHistOpen(false); return; }
+    flushThread();
+    sessionRef.current += 1;
+    abortRef.current?.abort();
+    convSwitchRef.current = true;
+    setQuizResults({});
+    setQuizStats({ answered: 0, correct: 0 });
+    setError(null);
+    setHistOpen(false);
+    loadConversation(id).then((row) => {
+      if (!row) { convSwitchRef.current = false; return; }
+      setConvId(id);
+      setMessages(row.messages || []);
+      stuckRef.current = true;
+      setTimeout(() => scrollBottom(true), 60);
+      convSwitchRef.current = false;
+    }).catch(() => { convSwitchRef.current = false; });
+  }, [convId, scrollBottom, flushThread]);
+
+  const removeConversation = useCallback((id) => {
+    if (confirmDeleteId !== id) { setConfirmDeleteId(id); return; }
+    setConfirmDeleteId(null);
+    deleteConversation(id).catch(() => {});
+    setConvList((prev) => prev.filter((c) => c.id !== id));
+    // Deleting the thread you're in — start fresh rather than strand the view.
+    if (id === convId) {
+      sessionRef.current += 1;
+      abortRef.current?.abort();
+      convSwitchRef.current = true;
+      setMessages([]);
+      setQuizResults({});
+      setQuizStats({ answered: 0, correct: 0 });
+      createConversation().then((row) => {
+        setConvId(row.id);
+        convSwitchRef.current = false;
+      }).catch(() => { convSwitchRef.current = false; });
+    }
+  }, [confirmDeleteId, convId]);
+
+  const openHistory = useCallback(() => {
+    setHistOpen((v) => {
+      if (!v) {
+        // Refresh the list on open — saves are debounced, so the server's
+        // ordering can be a cycle behind; still the correct source of truth.
+        listConversations().then(setConvList).catch(() => {});
+      }
+      return !v;
+    });
+  }, []);
 
   // Pick up an answer the network cut off — the server continues from the
   // text already on screen instead of regenerating (and re-billing) it.
@@ -750,6 +869,14 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
       await forgetScholarMemory();
       setMemoryText("");
       setMessages([]);
+      setConvList([]);
+      // The wipe deleted every conversation server-side — the old convId now
+      // dangles, so spawn a fresh one or every future save would 404.
+      convSwitchRef.current = true;
+      createConversation().then((row) => {
+        setConvId(row.id);
+        convSwitchRef.current = false;
+      }).catch(() => { convSwitchRef.current = false; });
       haptics.success();
     } catch {
       haptics.error();
@@ -815,32 +942,48 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     window.dispatchEvent(new CustomEvent("sc-open-resource", { detail: { token } }));
   }, []);
 
-  // First open: restore the conversation + preferences from the server, so
-  // closing the orb (or switching phones) no longer wipes the thread.
+  // First open: restore the most recent conversation + preferences from the
+  // server. The server lazily migrates the legacy single-thread ScholarChat
+  // into a first conversation, so nobody loses their existing chat.
   useEffect(() => {
     if (!open || histLoadedRef.current) return;
     let token = null;
     try { token = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}").authToken; } catch {}
     if (!token) return;
     histLoadedRef.current = true;
-    loadChatHistory().then((rows) => { if (rows.length) setMessages((prev) => (prev.length ? prev : rows)); }).catch(() => {});
+    (async () => {
+      try {
+        const list = await listConversations();
+        setConvList(list);
+        if (list.length) {
+          const row = await loadConversation(list[0].id);
+          if (row?.messages?.length) setMessages((prev) => (prev.length ? prev : row.messages));
+          setConvId(list[0].id);
+        } else {
+          const created = await createConversation();
+          setConvId(created.id);
+        }
+      } catch { /* offline — chat still works, saves just fail quietly */ }
+    })();
     getScholarMemory().then((m) => {
       setMemoryText(m.summary || "");
       if (m.style?.tone) setTone(m.style.tone);
     }).catch(() => {});
   }, [open]);
 
-  // Debounced save — images stay out (size/privacy), streaming rows wait.
+  // Debounced save into the current conversation — images stay out
+  // (size/privacy), streaming rows wait, conversation swaps block the write.
   useEffect(() => {
-    if (!histLoadedRef.current || loading) return;
+    if (!histLoadedRef.current || loading || !convId || convSwitchRef.current) return;
     const t = setTimeout(() => {
+      if (convSwitchRef.current) return;
       const rows = messages
         .filter((m) => !m.streaming)
         .map(({ role, content, materials, actions }) => ({ role, content, materials, actions }));
-      saveChatHistory(rows).catch(() => {});
+      saveConversation(convId, rows).catch(() => {});
     }, 1500);
     return () => clearTimeout(t);
-  }, [messages, loading]);
+  }, [messages, loading, convId]);
 
   const openSheet = useCallback(() => {
     setOpen(true);
@@ -1533,6 +1676,18 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                 <button
                   className="gs-icobtn"
                   style={{
+                    background: "none", border: "none", color: histOpen ? "var(--app-accent, #58a6ff)" : "var(--app-dim)",
+                    fontSize: 14, cursor: "pointer", padding: "4px 7px", fontFamily: "inherit",
+                  }}
+                  onClick={openHistory}
+                  aria-label="Chat history"
+                  title="Chat history"
+                >
+                  🕘
+                </button>
+                <button
+                  className="gs-icobtn"
+                  style={{
                     background: "none", border: "none", color: "var(--app-dim)",
                     fontSize: 14, cursor: "pointer", padding: "4px 7px", fontFamily: "inherit",
                   }}
@@ -1616,7 +1771,82 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                 )}
               </div>
             )}
-            <div ref={scrollRef} style={s.thread}>
+            <div style={{ position: "relative", flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+            {histOpen && (
+              <div style={{
+                position: "absolute", inset: 0, zIndex: 20, display: "flex", flexDirection: "column",
+                background: "var(--app-card, rgba(18,24,38,0.98))", borderRadius: 12,
+              }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px 8px", borderBottom: "1px solid var(--app-border, rgba(255,255,255,0.08))" }}>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "var(--app-text)" }}>Your conversations</span>
+                  <button
+                    onClick={() => setHistOpen(false)}
+                    style={{ background: "none", border: "none", color: "var(--app-dim)", fontSize: 15, cursor: "pointer", padding: "2px 6px", fontFamily: "inherit" }}
+                    aria-label="Close history"
+                  >✕</button>
+                </div>
+                <div style={{ flex: 1, overflowY: "auto", padding: "6px 8px 10px" }}>
+                  {convList.length === 0 && (
+                    <div style={{ padding: "18px 10px", fontSize: 12.5, color: "var(--app-dim)", textAlign: "center" }}>
+                      No past conversations yet — they save automatically as you chat.
+                    </div>
+                  )}
+                  {convList.map((c) => {
+                    const active = c.id === convId;
+                    const when = (() => {
+                      const t = new Date(c.updatedAt).getTime();
+                      if (!t) return "";
+                      const mins = Math.max(1, Math.round((Date.now() - t) / 60000));
+                      if (mins < 60) return `${mins}m ago`;
+                      const hrs = Math.round(mins / 60);
+                      if (hrs < 24) return `${hrs}h ago`;
+                      const days = Math.round(hrs / 24);
+                      return days < 7 ? `${days}d ago` : new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+                    })();
+                    return (
+                      <div
+                        key={c.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openConversation(c.id)}
+                        onKeyDown={(e) => { if (e.key === "Enter") openConversation(c.id); }}
+                        style={{
+                          display: "flex", alignItems: "center", gap: 8, width: "100%",
+                          padding: "10px 10px", marginBottom: 4, borderRadius: 10, cursor: "pointer",
+                          background: active ? "rgba(88,166,255,0.10)" : "transparent",
+                          border: active ? "1px solid rgba(88,166,255,0.35)" : "1px solid transparent",
+                          textAlign: "left", fontFamily: "inherit",
+                        }}
+                      >
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--app-text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {c.title || "New chat"}
+                          </div>
+                          <div style={{ fontSize: 11, color: "var(--app-dim)", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {when}{c.preview ? ` · ${c.preview}` : ""}
+                          </div>
+                        </div>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); removeConversation(c.id); }}
+                          aria-label={confirmDeleteId === c.id ? "Tap again to confirm delete" : "Delete conversation"}
+                          title={confirmDeleteId === c.id ? "Tap again to confirm" : "Delete"}
+                          style={{
+                            background: "none", border: "none", cursor: "pointer", fontFamily: "inherit",
+                            color: confirmDeleteId === c.id ? "#ff6b7a" : "var(--app-dim)",
+                            fontSize: confirmDeleteId === c.id ? 10.5 : 13,
+                            fontWeight: confirmDeleteId === c.id ? 700 : 400,
+                            padding: "4px 6px", flexShrink: 0,
+                          }}
+                        >
+                          {confirmDeleteId === c.id ? "Sure?" : "✕"}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <div ref={scrollRef} style={s.thread} onScroll={onThreadScroll}>
               {messages.length === 0 && !loading && (
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", padding: "26px 10px 10px" }}>
                   <div style={{ marginBottom: 12 }}>
@@ -1781,6 +2011,22 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                   </button>
                 </div>
               )}
+            </div>
+            {newBelow && (
+              <button
+                onClick={() => scrollBottom(true)}
+                aria-label="Jump to the latest message"
+                style={{
+                  position: "absolute", bottom: 10, left: "50%", transform: "translateX(-50%)",
+                  width: 34, height: 34, borderRadius: "50%", zIndex: 4,
+                  background: "var(--app-card2)", border: "1px solid rgba(245,166,35,0.5)",
+                  color: "var(--app-accent)", fontSize: 15, fontWeight: 800, cursor: "pointer",
+                  boxShadow: "0 6px 18px rgba(0,0,0,0.45)", fontFamily: "inherit",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  animation: "gs-fade-in-up 0.18s ease both",
+                }}
+              >↓</button>
+            )}
             </div>
 
             {showChips && (

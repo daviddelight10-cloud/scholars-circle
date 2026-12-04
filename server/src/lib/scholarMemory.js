@@ -33,6 +33,7 @@ export async function saveStyle(userId, patch) {
 export async function wipeMemory(userId) {
   await prisma.scholarMemory.deleteMany({ where: { userId } });
   await prisma.scholarChat.deleteMany({ where: { userId } });
+  await prisma.scholarConversation.deleteMany({ where: { userId } }).catch(() => {});
 }
 
 export async function loadChat(userId) {
@@ -62,6 +63,125 @@ export async function saveChat(userId, messages) {
     update: { messages: clean },
   });
   return clean.length;
+}
+
+// ── Multi-conversation history ────────────────────────────────────────────
+// ScholarConversation replaced the single rolling ScholarChat thread. The
+// legacy row migrates lazily: first access converts it into a conversation
+// titled from its first user message, so nobody loses their chat.
+
+const MAX_CONVERSATIONS = 50;
+
+function deriveTitle(messages) {
+  const firstUser = (messages || []).find((m) => m.role === "user");
+  const raw = String(firstUser?.content || "").replace(/[#*`|>\n]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!raw) return "New chat";
+  return raw.length > 48 ? `${raw.slice(0, 48).replace(/\s+\S*$/, "")}…` : raw;
+}
+
+function derivePreview(messages) {
+  const msgs = Array.isArray(messages) ? messages : [];
+  const last = msgs[msgs.length - 1];
+  return String(last?.content || "").replace(/\s+/g, " ").slice(0, 90);
+}
+
+async function migrateLegacyChat(userId) {
+  try {
+    const [legacy, count] = await Promise.all([
+      prisma.scholarChat.findUnique({ where: { userId } }),
+      prisma.scholarConversation.count({ where: { userId } }),
+    ]);
+    if (count > 0 || !legacy || !Array.isArray(legacy.messages) || !legacy.messages.length) return;
+    await prisma.scholarConversation.create({
+      data: {
+        userId,
+        title: deriveTitle(legacy.messages),
+        messages: legacy.messages,
+        preview: derivePreview(legacy.messages),
+        msgCount: legacy.messages.length,
+      },
+    });
+    await prisma.scholarChat.delete({ where: { userId } }).catch(() => {});
+  } catch { /* table may not exist yet pre-deploy — conversations just start empty */ }
+}
+
+export async function listConversations(userId) {
+  await migrateLegacyChat(userId);
+  // Deliberately excludes the messages payload — the drawer only needs
+  // denormalized title/preview/count, keeping this endpoint light.
+  const rows = await prisma.scholarConversation.findMany({
+    where: { userId },
+    orderBy: { updatedAt: "desc" },
+    take: MAX_CONVERSATIONS,
+    select: { id: true, title: true, updatedAt: true, preview: true, msgCount: true },
+  }).catch(() => []);
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title || "New chat",
+    updatedAt: r.updatedAt,
+    count: r.msgCount,
+    preview: r.preview,
+  }));
+}
+
+export async function loadConversation(userId, id) {
+  const row = await prisma.scholarConversation.findFirst({
+    where: { id, userId },
+    select: { id: true, title: true, messages: true, updatedAt: true },
+  }).catch(() => null);
+  if (!row) return null;
+  return { id: row.id, title: row.title, updatedAt: row.updatedAt, messages: Array.isArray(row.messages) ? row.messages : [] };
+}
+
+export async function createConversation(userId) {
+  // Reuse the newest empty conversation if one exists instead of stacking up
+  // blank rows every time the ＋ button is tapped without typing.
+  const empty = await prisma.scholarConversation.findFirst({
+    where: { userId, msgCount: 0 },
+    orderBy: { updatedAt: "desc" },
+    select: { id: true, title: true, updatedAt: true },
+  }).catch(() => null);
+  if (empty) {
+    // Bump updatedAt so the reused thread sorts to the top of the drawer.
+    await prisma.scholarConversation.update({ where: { id: empty.id }, data: { updatedAt: new Date() } }).catch(() => {});
+    return empty;
+  }
+  const row = await prisma.scholarConversation.create({
+    data: { userId },
+    select: { id: true, title: true, updatedAt: true },
+  });
+  // Prune anything beyond the cap — creation is the rare event, so the extra
+  // indexed query here keeps the table bounded without taxing hot paths.
+  const stale = await prisma.scholarConversation.findMany({
+    where: { userId },
+    orderBy: { updatedAt: "desc" },
+    skip: MAX_CONVERSATIONS,
+    select: { id: true },
+  }).catch(() => []);
+  if (stale.length) {
+    await prisma.scholarConversation.deleteMany({ where: { id: { in: stale.map((r) => r.id) } } }).catch(() => {});
+  }
+  return row;
+}
+
+export async function saveConversation(userId, id, messages) {
+  const clean = sanitizeChat(messages);
+  // Ownership check is folded into the update — no row, no write.
+  const existing = await prisma.scholarConversation.findFirst({ where: { id, userId }, select: { title: true } }).catch(() => null);
+  if (!existing) return null;
+  const data = {
+    messages: clean,
+    preview: derivePreview(clean),
+    msgCount: clean.length,
+  };
+  if (!existing.title && clean.length) data.title = deriveTitle(clean);
+  await prisma.scholarConversation.update({ where: { id }, data });
+  return { saved: clean.length, title: data.title };
+}
+
+export async function deleteConversation(userId, id) {
+  const res = await prisma.scholarConversation.deleteMany({ where: { id, userId } }).catch(() => ({ count: 0 }));
+  return res.count > 0;
 }
 
 /**

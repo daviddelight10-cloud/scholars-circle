@@ -146,6 +146,11 @@ async function call(path, { method = "GET", body } = {}) {
 
 export const loadChatHistory = () => call("/chat-history").then((d) => d.messages || []);
 export const saveChatHistory = (messages) => call("/chat-history", { method: "PUT", body: { messages } });
+export const listConversations = () => call("/conversations").then((d) => d.conversations || []);
+export const createConversation = () => call("/conversations", { method: "POST" });
+export const loadConversation = (id) => call(`/conversations/${id}`);
+export const saveConversation = (id, messages) => call(`/conversations/${id}`, { method: "PUT", body: { messages } });
+export const deleteConversation = (id) => call(`/conversations/${id}`, { method: "DELETE" });
 export const getScholarMemory = () => call("/memory");
 export const setScholarStyle = (patch) => call("/memory/style", { method: "PUT", body: patch });
 export const forgetScholarMemory = () => call("/memory", { method: "DELETE" });

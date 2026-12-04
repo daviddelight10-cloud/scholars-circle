@@ -293,11 +293,17 @@ export default function MarkdownText({ children, style, theme = "dark", recallMo
         const header = rows.length > 1 && isSep(rows[1]) ? rows[0] : null;
         const body = rows.slice(header ? 2 : 0).filter(r => !isSep(r));
         const cellStyle = {
-          padding: "6px 10px", borderBottom: `0.5px solid ${P.codeBorder}`,
-          color: P.text, verticalAlign: "top", fontSize: 12.5,
+          padding: "5px 9px", borderBottom: `0.5px solid ${P.codeBorder}`,
+          color: P.text, verticalAlign: "top", fontSize: 12, lineHeight: 1.45,
+          // Escape the container's overflow-wrap:anywhere — inside table cells
+          // it corrupts min-content sizing, letting the browser crush columns
+          // to single characters ("Olfactor-y") instead of overflowing into
+          // the scroll wrapper. Normal wrapping keeps words whole; maxWidth
+          // caps prose columns so the table stays compact but scrollable.
+          overflowWrap: "normal", wordBreak: "normal", maxWidth: 200,
         };
         elements.push(
-          <div key={elements.length} style={{ overflowX: "auto", margin: "10px 0" }}>
+          <div key={elements.length} style={{ overflowX: "auto", margin: "10px 0", WebkitOverflowScrolling: "touch" }}>
             <table style={{ borderCollapse: "collapse", width: "100%", fontFamily: "Manrope,sans-serif" }}>
               {header && (
                 <thead>
@@ -396,7 +402,7 @@ export default function MarkdownText({ children, style, theme = "dark", recallMo
           if (cite && onGotoPage) { onGotoPage(parseInt(cite.dataset.gotoPage, 10)); return; }
           if (recallMode && e.target.classList?.contains("md-rbl")) e.target.classList.toggle("revealed");
         }}
-        style={{ fontSize: 13.5, lineHeight: 1.75, color: P.text, fontFamily: "Manrope,sans-serif", wordBreak: "break-word", overflowWrap: "anywhere" }}
+        style={{ fontSize: 13.5, lineHeight: 1.75, color: P.text, fontFamily: "Manrope,sans-serif", wordBreak: "break-word", overflowWrap: "break-word" }}
       >{elements}</div>
     </>
   );

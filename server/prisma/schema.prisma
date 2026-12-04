@@ -169,6 +169,7 @@ model User {
   scholarMemory ScholarMemory?
   scholarChat ScholarChat?
   scholarFeedback ScholarFeedback[]
+  scholarConversations ScholarConversation[]
 
   documentDownloads DocumentDownload[]
 
@@ -2928,6 +2929,23 @@ model ScholarChat {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages  Json     @default("[]")    // last N { role, content, materials?, actions? }
   updatedAt DateTime @updatedAt
+}
+
+// Multi-conversation history — replaces the single rolling ScholarChat thread.
+// ScholarChat rows are migrated into a first conversation lazily on first load,
+// so nobody loses their existing chat when this ships.
+model ScholarConversation {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String   @default("")      // auto from first user message
+  preview   String   @default("")      // last message snippet, for the drawer list
+  msgCount  Int      @default(0)       // row count, for the drawer list
+  messages  Json     @default("[]")    // sanitized rows, capped like ScholarChat
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, updatedAt])
 }
 
 model ScholarFeedback {

@@ -42,6 +42,11 @@ import {
   saveStyle,
   wipeMemory,
   noteTurn,
+  listConversations,
+  loadConversation,
+  createConversation,
+  saveConversation,
+  deleteConversation,
 } from "../lib/scholarMemory.js";
 
 const router = express.Router();
@@ -835,6 +840,43 @@ router.put("/chat-history", requireAuth, async (req, res) => {
     const n = await saveChat(req.user.sub, req.body?.messages);
     res.json({ saved: n });
   } catch { res.status(500).json({ error: "Failed to save conversation" }); }
+});
+
+// ── Multi-conversation history ────────────────────────────────────────────
+// Conversations are per-student threads; the list endpoint stays light (no
+// message payloads) so the drawer can render without pulling megabytes.
+router.get("/conversations", requireAuth, async (req, res) => {
+  try { res.json({ conversations: await listConversations(req.user.sub) }); }
+  catch { res.status(500).json({ error: "Failed to list conversations" }); }
+});
+
+router.post("/conversations", requireAuth, async (req, res) => {
+  try { res.json(await createConversation(req.user.sub)); }
+  catch { res.status(500).json({ error: "Failed to create conversation" }); }
+});
+
+router.get("/conversations/:id", requireAuth, async (req, res) => {
+  try {
+    const row = await loadConversation(req.user.sub, req.params.id);
+    if (!row) return res.status(404).json({ error: "Conversation not found" });
+    res.json(row);
+  } catch { res.status(500).json({ error: "Failed to load conversation" }); }
+});
+
+router.put("/conversations/:id", requireAuth, async (req, res) => {
+  try {
+    const out = await saveConversation(req.user.sub, req.params.id, req.body?.messages);
+    if (!out) return res.status(404).json({ error: "Conversation not found" });
+    res.json(out);
+  } catch { res.status(500).json({ error: "Failed to save conversation" }); }
+});
+
+router.delete("/conversations/:id", requireAuth, async (req, res) => {
+  try {
+    const ok = await deleteConversation(req.user.sub, req.params.id);
+    if (!ok) return res.status(404).json({ error: "Conversation not found" });
+    res.json({ deleted: true });
+  } catch { res.status(500).json({ error: "Failed to delete conversation" }); }
 });
 
 // What Scholar remembers — visible and deletable, by design.
