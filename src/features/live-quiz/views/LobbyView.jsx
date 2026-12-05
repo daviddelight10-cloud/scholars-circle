@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { IconCheck, IconClock, IconCopy, IconCrown, IconList, IconShare, IconSpinner, IconUserMinus, IconUsers } from "../icons.jsx";
+import { IconCheck, IconClock, IconCopy, IconCrown, IconList, IconShare, IconSpinner, IconUserMinus, IconUsers, IconWhatsApp } from "../icons.jsx";
 import { messagesApi } from "../../messages/messagesApi.js";
 import AvatarMark from "../../../components/AvatarMark.jsx";
 import PremiumLock from "../../../components/PremiumLock.jsx";
@@ -178,12 +178,14 @@ export default function LobbyView({ room, myId, actions }) {
           </button>
         </div>
         <div className="lq-invite-btns">
-          <button className="lq-invite-btn" onClick={shareNative}>
-            <IconShare size={13} /> Share link
+          <button className="lq-invite-btn share" onClick={shareNative}>
+            <IconShare size={15} /> Share link
           </button>
-          <button className="lq-invite-btn" onClick={shareWhatsApp}>💬 WhatsApp</button>
-          <button className={`lq-invite-btn${inviteOpen ? " on" : ""}`} onClick={() => setInviteOpen(true)}>
-            <IconUsers size={13} /> Invite friends
+          <button className="lq-invite-btn wa" onClick={shareWhatsApp}>
+            <IconWhatsApp size={15} /> WhatsApp
+          </button>
+          <button className={`lq-invite-btn friends${inviteOpen ? " on" : ""}`} onClick={() => setInviteOpen(true)}>
+            <IconUsers size={15} /> Invite friends
           </button>
         </div>
         {inviteOpen && (

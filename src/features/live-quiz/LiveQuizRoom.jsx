@@ -259,7 +259,7 @@ export default function LiveQuizRoom({ roomId, ticket, myId, onExit }) {
         {room.phase === "question" && <VotingView room={room} actions={room.actions} timeLeft={room.timeLeft} myId={myId} />}
         {(room.phase === "reveal" || room.phase === "teachback") && <RevealView room={room} myId={myId} actions={room.actions} />}
         {room.phase === "complete" && (
-          <CompleteView room={room} myId={myId} onBackToLobby={room.actions.backToLobby} onExit={handleLeave} />
+          <CompleteView room={room} myId={myId} onBackToLobby={room.actions.backToLobby} onNudgeRematch={room.actions.nudgeRematch} onExit={handleLeave} />
         )}
         {room.phase === "ended" && (
           <div className="lq-view"><div className="lq-center">

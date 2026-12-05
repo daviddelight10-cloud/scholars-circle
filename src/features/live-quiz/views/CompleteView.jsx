@@ -39,10 +39,11 @@ function calibrationVerdict(cal) {
   return null;
 }
 
-export default function CompleteView({ room, myId, onBackToLobby, onExit }) {
+export default function CompleteView({ room, myId, onBackToLobby, onNudgeRematch, onExit }) {
   const c = room.complete;
   const cardRef = useRef(null);
   const [sharing, setSharing] = useState(false);
+  const [nudged, setNudged] = useState(false);
   const [history, setHistory] = useState(null);
   const [showHistory, setShowHistory] = useState(false);
   const [showReview, setShowReview] = useState(false);
@@ -334,7 +335,21 @@ export default function CompleteView({ room, myId, onBackToLobby, onExit }) {
       )}
 
       <div className="lq-action-group">
-        <button className="lq-btn-primary" onClick={onBackToLobby}>Rematch — back to lobby</button>
+        {/* Rematch resets the room for EVERYONE — so only the host holds the
+            button. Everyone else can nudge; the host gets a toast and keeps
+            the call. Rendering a dead button for non-hosts (the server
+            ignores them now) would be the worst of both worlds. */}
+        {room.isHost ? (
+          <button className="lq-btn-primary" onClick={onBackToLobby}>Rematch — back to lobby</button>
+        ) : (
+          <button
+            className="lq-btn-primary"
+            disabled={nudged}
+            onClick={() => { onNudgeRematch?.(); setNudged(true); }}
+          >
+            {nudged ? "Nudged ✓ — the host has the call" : "⚔️ Ask the host for a rematch"}
+          </button>
+        )}
         {hasReview && (
           <button className="lq-btn-secondary" onClick={() => setShowReview((v) => !v)}>
             📋 {showReview ? "Hide question review" : "Review the questions"}

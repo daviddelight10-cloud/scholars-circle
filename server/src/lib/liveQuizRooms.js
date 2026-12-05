@@ -632,9 +632,22 @@ export function handleMessage(room, userId, msg) {
       broadcast(room, { type: "mic_mode", open: room.micOpen });
       return;
     case "back_to_lobby":
-      if (room.phase !== "complete") return;
+      // Host-only, like every other room-control action — without this guard
+      // ANY player tapping "Rematch" wiped the room for everyone mid-review.
+      if (!isHost || room.phase !== "complete") return;
       backToLobby(room);
       return;
+    case "rematch_nudge": {
+      // Non-hosts can't force the reset, but they can ask — relayed to the
+      // host alone as a notice toast. Rate-limited like any other message.
+      if (room.phase !== "complete" || isHost) return;
+      if (!rateOk(p, "any")) return;
+      const host = room.participants.get(room.hostId);
+      if (host?.connected && host.ws) {
+        send(host.ws, { type: "notice", text: `⚔️ ${p.username} is asking for a rematch` });
+      }
+      return;
+    }
     case "leave":
       // Deliberate leave: free the seat (scores are kept — rejoin restores).
       p.left = true;

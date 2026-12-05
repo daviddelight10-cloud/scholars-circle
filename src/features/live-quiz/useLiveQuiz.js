@@ -396,6 +396,7 @@ export function useLiveQuiz(roomId, initialTicket, { onReaction, onChat, myId } 
       transferHost: (userId) => send({ type: "transfer_host", userId }),
       setMicMode: (open) => send({ type: "mic_mode", open }),
       backToLobby: () => send({ type: "back_to_lobby" }),
+      nudgeRematch: () => send({ type: "rematch_nudge" }),
       leave: () => send({ type: "leave" }),
       end: () => send({ type: "end" }),
     },
