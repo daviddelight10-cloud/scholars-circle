@@ -323,7 +323,7 @@ export default function DailyChallengeSheet({ onClose, onCreated }) {
               {feedShared ? "✓ Posted to your feed" : <><Users size={14} /> Post to the community feed</>}
             </button>
 
-            <button className="exr-btn primary big dc-cta" onClick={() => { onClose?.(); navigate(`/exam/${done.challenge.token}`); }}>
+            <button className="exr-btn primary big dc-cta" onClick={() => { onClose?.(); navigate(`/daily/${done.challenge.token}`); }}>
               Open the leaderboard <ArrowRight size={16} strokeWidth={2.6} />
             </button>
             {done.existing && (

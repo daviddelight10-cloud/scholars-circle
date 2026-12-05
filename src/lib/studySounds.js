@@ -1,10 +1,20 @@
 // Lightweight WebAudio feedback for guided-study quick checks.
 // Created lazily on first call — the answering tap counts as a user gesture,
 // so the AudioContext is allowed to start on iOS/Android.
+import { loadSave } from "../features/streak-survival/survivalStore.js";
+
 let audioCtx = null;
+
+// One sound preference app-wide: the same survival-store flag the exam and
+// challenge surfaces already honor. Checked at play-time so toggling takes
+// effect immediately, no rewire needed in callers.
+function soundAllowed() {
+  try { return loadSave().soundOn !== false; } catch { return true; }
+}
 
 function tone(freq, dur, type = "sine", gain = 0.12, delay = 0) {
   try {
+    if (!soundAllowed()) return;
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") audioCtx.resume();
     const t0 = audioCtx.currentTime + delay;

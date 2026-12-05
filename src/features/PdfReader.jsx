@@ -1860,8 +1860,8 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     for (const ch of docTutor.course?.chapters || []) {
       if (ch.locked || ch.status !== "ready" || !ch.content) continue;
       for (const r of ch.content.recall || []) {
-        const options = Array.isArray(r.options) ? r.options.map((o) => String(o).replace(/^[A-D][.)]s*/, "")) : [];
-        const ci = "ABCD".indexOf(String(r.correct || "").trim().toUpperCase().charAt(0));
+        const options = Array.isArray(r.options) ? r.options.map((o) => String(o).replace(/^[A-E][.)]\s*/, "")) : [];
+        const ci = "ABCDE".indexOf(String(r.correct || "").trim().toUpperCase().charAt(0));
         if (options.length >= 2 && ci >= 0) {
           out.push({ page: ch.pageStart, question: r.question, options, correct_index: ci, explanation: r.answer || "" });
         }

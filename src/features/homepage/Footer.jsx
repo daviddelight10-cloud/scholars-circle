@@ -23,20 +23,6 @@ export default function Footer() {
             <p style={{ color: '#94a3b8', fontSize: '14px', marginBottom: '16px' }}>
               Transform your study experience with AI-powered learning tools and comprehensive practice resources.
             </p>
-            <div style={{ display: 'flex', gap: '16px' }}>
-              <a href="#" style={{ color: '#94a3b8', textDecoration: 'none', transition: 'color 0.3s' }}>
-                <span style={{ fontSize: '20px' }}>𝕏</span>
-              </a>
-              <a href="#" style={{ color: '#94a3b8', textDecoration: 'none', transition: 'color 0.3s' }}>
-                <span style={{ fontSize: '20px' }}>📘</span>
-              </a>
-              <a href="#" style={{ color: '#94a3b8', textDecoration: 'none', transition: 'color 0.3s' }}>
-                <span style={{ fontSize: '20px' }}>📸</span>
-              </a>
-              <a href="#" style={{ color: '#94a3b8', textDecoration: 'none', transition: 'color 0.3s' }}>
-                <span style={{ fontSize: '20px' }}>💼</span>
-              </a>
-            </div>
           </div>
 
           {/* Product */}

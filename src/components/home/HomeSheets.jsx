@@ -185,7 +185,7 @@ export function BoardSheet({ open, onClose, entries, userName, myIdx = -1, onInv
         </button>
       )}
       <button className="hm-lb-invite secondary" onClick={onInvite}>
-        <HIcon name="userPlus" size={14} />Invite friends to your circle
+        <HIcon name="userPlus" size={14} />Invite friends to the app
       </button>
     </Sheet>
   );

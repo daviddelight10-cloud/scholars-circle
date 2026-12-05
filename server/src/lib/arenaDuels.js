@@ -63,6 +63,13 @@ export async function finalizeDuel(room) {
           update: { xp: { increment: stake } },
           create: { userId: p.id, xp: stake },
         });
+        // Both ledgers — totalXp feeds the profile/auth payload, progress.xp
+        // the leaderboard and levels. Missing this write is how the two
+        // diverged for arena-heavy users.
+        await prisma.user.update({
+          where: { id: p.id },
+          data: { totalXp: { increment: stake } },
+        }).catch(() => {});
         await addLeagueXP(p.id, stake, { source: "duel", dedupeKey: `duel:${duel.id}:${p.id}` });
         if (p.won) {
           await awardBadge(p.id, "first_duel_win").catch(() => {});

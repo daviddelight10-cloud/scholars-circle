@@ -19,7 +19,7 @@ const TIER_META = {
 };
 
 const SCOPES = [
-  { id: "league", icon: "🏆", label: "League" },
+  { id: "league", icon: "🏆", label: "Circle" },
   { id: "university", icon: "🏫", label: "My Uni" },
   { id: "global", icon: "🌍", label: "Global" },
   { id: "friends", icon: "👥", label: "Friends" },

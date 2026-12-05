@@ -28,6 +28,9 @@ async function payMilestone(pair, finisherId, m) {
     const nameOf = (id) => users.find((u) => u.id === id)?.fullName || users.find((u) => u.id === id)?.username || "Your partner";
     for (const id of ids) {
       await prisma.userProgress.upsert({ where: { userId: id }, update: { xp: { increment: m.xp } }, create: { userId: id, xp: m.xp } });
+      // Both ledgers — keep totalXp in step with progress.xp or the profile
+      // and the leaderboard tell different stories.
+      await prisma.user.update({ where: { id }, data: { totalXp: { increment: m.xp } } }).catch(() => {});
       await addLeagueXP(id, m.xp, { source: "pact", dedupeKey: `pact:${pair.id}:${m.days}:${id}` }).catch(() => {});
       if (m.badge) await awardBadge(id, m.badge).catch(() => {});
       const other = id === pair.userAId ? pair.userBId : pair.userAId;

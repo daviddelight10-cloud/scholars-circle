@@ -661,6 +661,19 @@ function App() {
     return () => window.removeEventListener("sc-open-duel", consume);
   }, []);
 
+  // Generic "go to tab X" deep-link channel — components without tree access
+  // to setTab (modals, sheets) navigate through here. Dispatched by the
+  // folder-creation modal toward profile. Internal-only channel, so the tab
+  // name is trusted the way every other sc-* event's payload already is.
+  useEffect(() => {
+    const consume = (e) => {
+      const target = e?.detail?.tab;
+      if (typeof target === "string" && target) setTab(target);
+    };
+    window.addEventListener("sc-navigate", consume);
+    return () => window.removeEventListener("sc-navigate", consume);
+  }, []);
+
   // Material cards in the Scholar orb chat deep-link straight into the
   // resource viewer — same overlay path the Scholar uses.
   useEffect(() => {

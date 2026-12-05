@@ -160,7 +160,7 @@ export default function ArenaHub({ token, subjects, onBack, onOpenTab, me }) {
           <button
             type="button"
             className="arena-row"
-            onClick={() => navigate(`/exam/${myDaily.token}`)}
+            onClick={() => navigate(`/daily/${myDaily.token}`)}
           >
             <span className="arena-row-ic gold"><Share2 size={16} /></span>
             <span className="arena-row-t">
