@@ -144,11 +144,16 @@ export async function searchMaterials(userId, query, { scope = "all", limit = 6 
   // OR semantics for recall; ts_rank still favors multi-term coverage. Terms
   // are alphanumeric-only by queryTerms, so tsquery syntax is safe.
   const tsqueryStr = words.join(" | ");
+  // Phrase awareness — "brachial plexus injury" as adjacent terms must crush
+  // documents that merely scatter the words pages apart. phraseto_tsquery
+  // builds a <-> (followed-by) query; stopword-only input safely ranks 0.
+  const phraseStr = words.join(" ");
   let ftsRows = [];
   try {
     ftsRows = await prisma.$queryRaw`
       SELECT "resourceId",
              ts_rank(to_tsvector('english', text), to_tsquery('english', ${tsqueryStr})) AS rank,
+             ts_rank(to_tsvector('english', text), phraseto_tsquery('english', ${phraseStr})) AS prank,
              ts_headline('english', text, to_tsquery('english', ${tsqueryStr}),
                'MaxWords=18, MinWords=8, MaxFragments=1, FragmentDelimiter=" … "') AS snippet
       FROM "ResourceTextContent"
@@ -214,10 +219,22 @@ export async function searchMaterials(userId, query, { scope = "all", limit = 6 
     const meta = metaScore(r, words);
     const fts = ftsById.get(r.id);
     const ftsScore = fts ? Math.min(10, Number(fts.rank) * 40) : 0;
+    // Phrase boost — adjacent-term matches are worth far more than scattered.
+    const phraseScore = fts ? Math.min(12, Number(fts.prank || 0) * 300) : 0;
     const isDeck = ["mcq", "flashcard_deck"].includes(r.contentType);
     const scan = isDeck ? questionScanScore(r, words) : { score: 0, snippet: null };
 
-    let score = meta + ftsScore + scan.score;
+    let score = meta + ftsScore + phraseScore + scan.score;
+    // Coverage-ratio re-ranking — a document matching most of the query's
+    // meaningful terms must crush single-word noise. Count distinct metadata
+    // term hits; FTS presence counts as coverage evidence too.
+    if (words.length > 1) {
+      const hay = `${(r.title || "").toLowerCase()} ${(r.subject || "").toLowerCase()} ${(r.courseCode || "").toLowerCase()}`;
+      const covered = words.filter((w) => hay.includes(w)).length + (fts ? 1 : 0);
+      const ratio = Math.min(1, covered / words.length);
+      if (ratio >= 0.75) score *= 1.5;
+      else if (ratio <= 0.25 && !fts) score *= 0.5;
+    }
     // Tagged past papers win past-question hunts — a random document that
     // merely mentions the topic must never outrank the real paper.
     if (pqHunt && (r.tags || []).some((t) => t === "past-question" || t === "exam")) score += 6;

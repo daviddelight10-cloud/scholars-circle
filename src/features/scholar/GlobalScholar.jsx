@@ -283,6 +283,9 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [savePickerMat, setSavePickerMat] = useState(null);
+  const [saveFolders, setSaveFolders] = useState(null);
+  const [saveBusy, setSaveBusy] = useState(false);
   const [aiUsage, setAiUsage] = useState(null);
   const [quizResults, setQuizResults] = useState({});
   const [quizStats, setQuizStats] = useState({ answered: 0, correct: 0 });
@@ -702,10 +705,32 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
     } catch {}
     send(`Quiz me on "${mat.title}" — one mcq question at a time. Read the actual document first with read_document so the questions come from its real content, not generic knowledge.`);
   }, [send, practiceMaterial]);
-  // Save to your space — the resource bookmark endpoint. Upsert semantics:
-  // re-saving is a no-op, never a duplicate. The uploader earns XP for it.
-  const saveMaterial = useCallback(async (mat) => {
+  // Save to your space — opens the folder picker first so the student
+  // chooses WHERE it lands. The endpoint upserts: re-saving moves folders,
+  // never duplicates. The uploader earns XP for the save.
+  const saveMaterial = useCallback((mat) => {
     haptics.light();
+    setSavePickerMat(mat);
+    if (saveFolders != null) return;
+    (async () => {
+      try {
+        const authData = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}");
+        const res = await fetch(`${API_BASE}/folders`, {
+          headers: authData.authToken ? { Authorization: `Bearer ${authData.authToken}` } : {},
+          credentials: "include",
+        });
+        const d = await res.json().catch(() => ({}));
+        setSaveFolders(Array.isArray(d?.own) ? d.own : []);
+      } catch {
+        setSaveFolders([]);
+      }
+    })();
+  }, [saveFolders]);
+
+  const confirmSave = useCallback(async (folder) => {
+    const mat = savePickerMat;
+    if (!mat || saveBusy) return;
+    setSaveBusy(true);
     try {
       const authData = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}");
       const res = await fetch(`${API_BASE}/resources/${mat.id}/bookmark`, {
@@ -715,15 +740,20 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
           ...(authData.authToken ? { Authorization: `Bearer ${authData.authToken}` } : {}),
         },
         credentials: "include",
-        body: JSON.stringify({}),
+        body: JSON.stringify(folder ? { folderId: folder.id } : {}),
       });
       if (!res.ok) throw new Error("save failed");
-      setNotice(`Saved "${mat.title?.slice(0, 40) || "material"}" to your space`);
+      setNotice(folder
+        ? `Saved to ${folder.name}`
+        : `Saved "${mat.title?.slice(0, 40) || "material"}" to your space`);
       setTimeout(() => setNotice(null), 3200);
+      setSavePickerMat(null);
     } catch {
       setError("Couldn't save that — try again in a moment.");
+    } finally {
+      setSaveBusy(false);
     }
-  }, []);
+  }, [savePickerMat, saveBusy]);
 
   const stopStream = () => abortRef.current?.abort();
 
@@ -2358,6 +2388,76 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
               </div>
             )}
 
+            {savePickerMat && (
+              <>
+                <div
+                  style={{ position: "absolute", inset: 0, zIndex: 36 }}
+                  onClick={() => setSavePickerMat(null)}
+                  aria-hidden="true"
+                />
+                <div style={{
+                  position: "absolute", left: 12, right: 12, bottom: 76, zIndex: 37,
+                  ...(fullscreen ? { maxWidth: 716, marginLeft: "auto", marginRight: "auto" } : {}),
+                  background: "var(--app-surface)", border: "1px solid var(--app-line-strong)",
+                  borderRadius: 16, boxShadow: "0 16px 44px rgba(0,0,0,0.55)", padding: "13px 14px",
+                  animation: "gs-fade-in-up 0.2s ease", maxHeight: "46%", display: "flex", flexDirection: "column",
+                }}>
+                  <div style={{ display: "flex", alignItems: "center", marginBottom: 9 }}>
+                    <span style={{ fontSize: 13, fontWeight: 800, color: "var(--app-text)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      Save to your space
+                    </span>
+                    <button
+                      onClick={() => setSavePickerMat(null)}
+                      aria-label="Cancel"
+                      style={{ background: "none", border: "none", color: "var(--app-dim)", cursor: "pointer", padding: 2, display: "inline-flex", fontFamily: "inherit" }}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                  <div style={{ fontSize: 11, color: "var(--app-dim)", marginBottom: 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {savePickerMat.title}
+                  </div>
+                  <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 5 }}>
+                    <button
+                      disabled={saveBusy}
+                      onClick={() => confirmSave(null)}
+                      style={{
+                        display: "flex", alignItems: "center", gap: 9, width: "100%", textAlign: "left",
+                        background: "rgba(245,166,35,0.07)", border: "1px solid rgba(245,166,35,0.35)",
+                        cursor: "pointer", fontFamily: "inherit", padding: "10px 12px", borderRadius: 11,
+                        fontSize: 12.5, fontWeight: 700, color: "var(--app-accent)",
+                      }}
+                    >
+                      <span style={{ flex: 1 }}>No folder — just save it</span>
+                    </button>
+                    {saveFolders == null ? (
+                      <div style={{ fontSize: 11.5, color: "var(--app-dim)", padding: "6px 2px" }}>Loading your folders…</div>
+                    ) : saveFolders.length === 0 ? (
+                      <div style={{ fontSize: 11.5, color: "var(--app-dim)", padding: "6px 2px" }}>You have no folders yet — save it loose, then organize from your space.</div>
+                    ) : saveFolders.map((f) => (
+                      <button
+                        key={f.id}
+                        disabled={saveBusy}
+                        onClick={() => confirmSave(f)}
+                        style={{
+                          display: "flex", alignItems: "center", gap: 9, width: "100%", textAlign: "left",
+                          background: "none", border: "1px solid var(--app-line)",
+                          cursor: "pointer", fontFamily: "inherit", padding: "10px 12px", borderRadius: 11,
+                          fontSize: 12.5, fontWeight: 600, color: "var(--app-text)",
+                        }}
+                      >
+                        <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          📁 {f.name}{f.courseCode ? ` · ${f.courseCode}` : ""}
+                        </span>
+                        <span style={{ fontSize: 10.5, color: "var(--app-faint)", flexShrink: 0 }}>
+                          {f._count?.resources ?? 0}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
             {notice && (
               <div style={{
                 position: "absolute", bottom: 76, left: "50%", transform: "translateX(-50%)",
