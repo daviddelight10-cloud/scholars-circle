@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { claimAttention } from "../lib/attentionBus.js";
 
 /**
  * Hardware/browser back-button support for in-app overlays.
@@ -95,7 +96,14 @@ export function useOverlayBackClose(onClose, { open = true } = {}) {
     entryRef.current = entry;
     stack.push(entry);
     window.history.pushState({ scOvl: entry.id }, "");
+    // Anything that needs a back-stop is by definition a modal-ish surface —
+    // it owns the user's attention while open. Registering here means every
+    // present and future overlay participates in the attention orchestration
+    // (the orb retreats, bubbles and check-ins wait their turn) with zero
+    // per-sheet wiring.
+    const releaseAttention = claimAttention("overlay");
     return () => {
+      releaseAttention();
       entry.alive = false;
       const i = stack.lastIndexOf(entry);
       if (i < 0) return; // already removed by the popstate handler

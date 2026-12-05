@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useAttentionBusy } from "../lib/attentionBus.js";
 
 /**
  * Floating "Install Scholar's Circle" prompt.
@@ -28,6 +29,9 @@ export function InstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [visible, setVisible] = useState(false);
   const [installing, setInstalling] = useState(false);
+  // Yields to whatever sheet/overlay currently owns attention — reappears
+  // once the user is free rather than competing with the opening sequence.
+  const attentionClaimed = useAttentionBusy();
 
   useEffect(() => {
     if (isStandalone()) return;
@@ -73,7 +77,7 @@ export function InstallPrompt() {
     };
   }, []);
 
-  if (!visible || isStandalone()) return null;
+  if (!visible || attentionClaimed || isStandalone()) return null;
 
   async function handleInstall() {
     if (!deferredPrompt) return; // iOS: no programmatic install

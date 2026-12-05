@@ -11,6 +11,7 @@ import GuidedStudy from "../GuidedStudy.jsx";
 import { extractFileText } from "../../lib/extractFileText.js";
 import { downscaleImage, readFileAsDataUrl } from "../../lib/imageUtils.js";
 import { haptics } from "../../lib/haptics.js";
+import { useAttentionBusy } from "../../lib/attentionBus.js";
 import { authFetch } from "../../lib/authToken.js";
 import { History, Plus, X, Maximize2, Minimize2, MoreVertical, Brain } from "lucide-react";
 import { API_BASE, FREE_TIER_LIMITS } from "../../lib/constants.js";
@@ -272,6 +273,11 @@ function detectEmotion(text) {
  */
 export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig = null }) {
   const [open, setOpen] = useState(false);
+  // Attention orchestration — true while any sheet/overlay anywhere in the
+  // app holds a claim (welcome sheet, daily review, any modal). The orb
+  // retreats off-canvas and every attention-seeking timer waits its turn
+  // instead of competing with whatever the user is looking at.
+  const attentionClaimed = useAttentionBusy();
   // Fullscreen = the orb IS the Scholar surface (what used to be the separate
   // Scholar tab). orbMode chat|study swaps the thread for GuidedStudy.
   const [fullscreen, setFullscreen] = useState(false);
@@ -1173,9 +1179,10 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
   }, [openSheet]);
 
   // First-run intro — the mascot introduces itself once with three short
-  // bubbles, then hands off to the normal rotating teasers.
+  // bubbles, then hands off to the normal rotating teasers. Waits for free
+  // attention — introducing yourself over the welcome sheet is noise.
   useEffect(() => {
-    if (hidden || open) return;
+    if (hidden || open || attentionClaimed) return;
     let done = true;
     try { done = !!localStorage.getItem(INTRO_KEY); } catch {}
     if (done) return;
@@ -1191,12 +1198,12 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
     });
     timers.push(setTimeout(() => { try { localStorage.setItem(INTRO_KEY, "1"); } catch {} }, 2200 + lines.length * 4900));
     return () => timers.forEach(clearTimeout);
-  }, [hidden, open, userName]);
+  }, [hidden, open, userName, attentionClaimed]);
 
   // Companion teasers — the orb speaks first, mascot-style. Max 3 bubbles
   // per session, ~45s apart, only while the sheet is closed.
   useEffect(() => {
-    if (hidden || open || !teasers.length || moodAsk) return;
+    if (hidden || open || attentionClaimed || !teasers.length || moodAsk) return;
     let cancelled = false;
     let hideT = null;
     const show = () => {
@@ -1213,12 +1220,15 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
     const first = setTimeout(show, introPending ? 19000 : seen ? 9000 : 2800);
     const iv = setInterval(show, 45000);
     return () => { cancelled = true; clearTimeout(first); clearTimeout(hideT); clearInterval(iv); };
-  }, [hidden, open, teasers, seen, moodAsk]);
+  }, [hidden, open, teasers, seen, moodAsk, attentionClaimed]);
 
   // Daily mood check-in — the orb asks once a day, after the first-run intro
   // has had its moment. The pick rides STUDENT CONTEXT so replies match tone.
+  // Reactive rather than blind: the timer only runs while attention is free,
+  // so the question effectively arrives ~2.6s after the user dismisses the
+  // welcome sheet — sequenced behind it instead of racing it.
   useEffect(() => {
-    if (hidden || open) return;
+    if (hidden || open || attentionClaimed) return;
     const today = new Date().toDateString();
     let asked = false;
     try { asked = JSON.parse(localStorage.getItem(MOOD_KEY) || "null")?.date === today; } catch {}
@@ -1227,7 +1237,17 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
     try { introPending = !localStorage.getItem(INTRO_KEY); } catch {}
     const t = setTimeout(() => setMoodAsk(true), introPending ? 19500 : 2600);
     return () => clearTimeout(t);
-  }, [hidden, open]);
+  }, [hidden, open, attentionClaimed]);
+
+  // Hush — the moment any surface claims attention, in-flight bubbles and the
+  // mood picker retire immediately rather than floating over the claimant.
+  // The mood check-in isn't marked asked, so it simply returns once the
+  // surface is dismissed — deferred, never lost.
+  useEffect(() => {
+    if (!attentionClaimed) return;
+    setBubble(null);
+    setMoodAsk(false);
+  }, [attentionClaimed]);
 
   const pickMood = (m) => {
     const opt = MOODS.find((x) => x[0] === m) || MOODS[0];
@@ -1417,7 +1437,14 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
       cursor: "grab", zIndex: 9989, padding: 0,
       touchAction: "none", userSelect: "none", WebkitUserSelect: "none",
       animation: "gs-breathe 3.6s ease-in-out infinite",
-      transition: "box-shadow 0.2s ease",
+      transition: "box-shadow 0.2s ease, opacity 0.22s ease, transform 0.22s ease",
+      // Attention orchestration — while any sheet owns the screen the orb
+      // steps aside instead of floating over its bottom-right corner. Not
+      // display:none, so the fade stays smooth in both directions.
+      ...(attentionClaimed && !open ? {
+        opacity: 0, transform: "translateY(18px) scale(0.6)",
+        pointerEvents: "none", visibility: "visible",
+      } : {}),
     },
     fabBadge: {
       position: "absolute", top: 0, right: 0, width: 15, height: 15,
@@ -1591,7 +1618,7 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
       background: "linear-gradient(145deg, rgba(245,166,35,0.22), rgba(245,166,35,0.08))",
       border: "1px solid rgba(245,166,35,0.25)",
     },
-  }), [isMobile, fabTop]);
+  }), [isMobile, fabTop, attentionClaimed, open]);
 
   // Fullscreen overrides the home-only hidden rule — the Scholar nav entry can
   // summon the orb over any tab, and it must cover whatever is beneath.

@@ -14,6 +14,7 @@ import {
   listDevices,
   removeDevice
 } from "../lib/pushClient.js";
+import { useAttentionBusy } from "../lib/attentionBus.js";
 
 const CATEGORIES = [
   { key: "announcements", icon: "📢", label: "Announcements", desc: "New classroom announcements" },
@@ -36,6 +37,9 @@ export function PushPermissionBanner({ token }) {
   const [status, setStatus] = useState("idle"); // idle | loading | ok | error
   const [error, setError] = useState(null);
   const [perm, setPerm] = useState(() => getPermission());
+  // The banner used to fire 1.8s after boot no matter what — straight into
+  // the welcome sheet. It now waits for free attention like everything else.
+  const attentionClaimed = useAttentionBusy();
 
   const iosNeedsInstall = isIOS() && !isStandalone();
 
@@ -78,7 +82,7 @@ export function PushPermissionBanner({ token }) {
     };
   }, [visible, perm, token]);
 
-  if (!visible) return null;
+  if (!visible || attentionClaimed) return null;
 
   async function handleEnable() {
     setStatus("loading");
