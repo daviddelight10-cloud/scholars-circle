@@ -11,6 +11,7 @@ import GuidedStudy from "../GuidedStudy.jsx";
 import { extractFileText } from "../../lib/extractFileText.js";
 import { downscaleImage, readFileAsDataUrl } from "../../lib/imageUtils.js";
 import { haptics } from "../../lib/haptics.js";
+import { History, Plus, X, Maximize2, Minimize2, MoreVertical, Brain } from "lucide-react";
 import { API_BASE, FREE_TIER_LIMITS } from "../../lib/constants.js";
 import { QUIZ_NEXT_CHIPS } from "../pdf-reader/chatPrompts.js";
 import { SCHOLAR_SYSTEM } from "./scholarPrompt.js";
@@ -251,6 +252,7 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
   const [dataSaver, setDataSaver] = useState(() => { try { return localStorage.getItem("sc_orb_datasaver") === "1"; } catch { return false; } });
   const [tone, setTone] = useState("standard");
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [memoryText, setMemoryText] = useState("");
   const histLoadedRef = useRef(false);
   // Multi-conversation state — convId drives where debounced saves land;
@@ -1338,9 +1340,9 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
     grabPill: { width: 38, height: 4.5, borderRadius: 99, background: "var(--app-line-strong)" },
     head: {
       position: "relative", flexShrink: 0,
-      display: "flex", alignItems: "center", gap: 10, padding: "12px 16px",
+      display: "flex", alignItems: "center", gap: 10, padding: "12px 14px",
       borderBottom: "1px solid var(--app-line)",
-      background: "linear-gradient(135deg, rgba(245,166,35,0.14), rgba(245,166,35,0.03) 55%, transparent)",
+      background: "var(--app-card)",
       overflow: "hidden",
     },
     headGoldLine: {
@@ -1666,51 +1668,19 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
             )}
             <div style={s.head}>
               <div style={s.headGoldLine} />
-              <span ref={headOrbRef} style={{ display: "flex", marginLeft: 4 }}>
+              <span ref={headOrbRef} style={{ display: "flex", marginLeft: 4, flexShrink: 0 }}>
                 <AiOrb size={26} alive state={liveMood} style={{ opacity: morphing ? 0 : 1, transition: "opacity .16s ease .06s" }} />
               </span>
-              <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                <span style={{ fontSize: 15, fontWeight: 800, color: "var(--app-text)", letterSpacing: "-0.01em" }}>Scholar</span>
-                <span style={{ fontSize: 10.5, color: loading ? "var(--app-accent)" : "var(--app-dim)", fontWeight: 600 }}>
+              <span style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1 }}>
+                <span style={{ fontSize: 15, fontWeight: 800, color: "var(--app-text)", letterSpacing: "-0.01em", lineHeight: 1.2 }}>Scholar</span>
+                <span style={{
+                  fontSize: 10.5, color: loading ? "var(--app-accent)" : "var(--app-dim)", fontWeight: 600,
+                  whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "block", maxWidth: "100%",
+                }}>
                   {loading ? (messages[messages.length - 1]?.streaming ? "Writing…" : (toolStatus || "Thinking…")) : "Ask me anything — or ask what's in your space"}
                 </span>
               </span>
-              {fullscreen && (
-                <span style={{
-                  display: "flex", marginLeft: "auto", borderRadius: 999, overflow: "hidden",
-                  border: "1px solid var(--app-line-strong)", flexShrink: 0,
-                }}>
-                  {[["chat", "Chat"], ["study", "Study"]].map(([m, label]) => (
-                    <button
-                      key={m}
-                      onClick={() => {
-                        haptics.selection();
-                        // Same free-tier gate the old study entries enforced —
-                        // the in-orb toggle is not a bypass.
-                        if (m === "study" && orbMode !== "study" && freeTierPhase() === "free" && !studyConsumeRef.current) {
-                          if (!canUse("guidedStudy")) {
-                            setError(`Guided Study is limited to ${FREE_TIER_LIMITS.guidedStudiesTotal} sessions on the free plan — upgrade for unlimited.`);
-                            window.dispatchEvent(new CustomEvent("sc-open-premium"));
-                            return;
-                          }
-                          consume("guidedStudy");
-                          studyConsumeRef.current = true;
-                        }
-                        setOrbMode(m);
-                      }}
-                      style={{
-                        border: "none", cursor: "pointer", fontFamily: "inherit",
-                        padding: "5px 13px", fontSize: 11.5, fontWeight: 700,
-                        background: orbMode === m ? "var(--app-accent)" : "transparent",
-                        color: orbMode === m ? "#1a1207" : "var(--app-dim)",
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </span>
-              )}
-              <span style={{ display: "flex", alignItems: "center", gap: 4, marginLeft: fullscreen ? 4 : "auto" }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
                 {aiUsage && !aiUsage.isActivated && (
                   <button
                     style={{
@@ -1737,69 +1707,151 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
                 <button
                   className="gs-icobtn"
                   style={{
-                    background: "none", border: "none", color: prefsOpen ? "var(--app-accent)" : "var(--app-dim)",
-                    fontSize: 15, cursor: "pointer", padding: "4px 7px", fontFamily: "inherit",
-                  }}
-                  onClick={() => setPrefsOpen((v) => !v)}
-                  aria-label="Scholar preferences and memory"
-                  title="Preferences & memory"
-                >
-                  🧠
-                </button>
-                )}
-                <button
-                  className="gs-icobtn"
-                  style={{
-                    background: "none", border: "none", color: fullscreen ? "var(--app-accent)" : "var(--app-dim)",
-                    fontSize: 15, cursor: "pointer", padding: "4px 7px", fontFamily: "inherit",
-                  }}
-                  onClick={() => { haptics.selection(); setFullscreen((v) => !v); }}
-                  aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
-                  title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
-                >
-                  {fullscreen ? "⤡" : "⤢"}
-                </button>
-                {orbMode === "chat" && (
-                <button
-                  className="gs-icobtn"
-                  style={{
-                    background: "none", border: "none", color: histOpen ? "var(--app-accent, #58a6ff)" : "var(--app-dim)",
-                    fontSize: 14, cursor: "pointer", padding: "4px 7px", fontFamily: "inherit",
+                    background: "none", border: "none", color: histOpen ? "var(--app-accent)" : "var(--app-dim)",
+                    cursor: "pointer", padding: "6px 7px", fontFamily: "inherit",
+                    display: "inline-flex", alignItems: "center",
                   }}
                   onClick={openHistory}
                   aria-label="Chat history"
                   title="Chat history"
                 >
-                  🕘
+                  <History size={17} />
                 </button>
                 )}
-                {orbMode === "chat" && (
                 <button
                   className="gs-icobtn"
                   style={{
-                    background: "none", border: "none", color: "var(--app-dim)",
-                    fontSize: 14, cursor: "pointer", padding: "4px 7px", fontFamily: "inherit",
+                    background: "none", border: "none", color: menuOpen ? "var(--app-accent)" : "var(--app-dim)",
+                    cursor: "pointer", padding: "6px 7px", fontFamily: "inherit",
+                    display: "inline-flex", alignItems: "center",
                   }}
-                  onClick={clearChat}
-                  aria-label="New chat"
-                  title="New chat"
+                  onClick={() => { haptics.selection(); setMenuOpen((v) => !v); setConfirmClear(false); }}
+                  aria-label="More options"
+                  title="More options"
                 >
-                  {confirmClear ? "Clear?" : "＋"}
+                  <MoreVertical size={17} />
                 </button>
-                )}
                 <button
                   className="gs-icobtn"
                   style={{
                     background: "none", border: "none", color: "var(--app-dim)",
-                    fontSize: 15, cursor: "pointer", padding: "4px 7px", fontFamily: "inherit",
+                    cursor: "pointer", padding: "6px 7px", fontFamily: "inherit",
+                    display: "inline-flex", alignItems: "center",
                   }}
                   onClick={() => setOpen(false)}
                   aria-label="Close chat"
                 >
-                  ✕
+                  <X size={18} />
                 </button>
               </span>
             </div>
+
+            {menuOpen && (
+              <>
+                <div
+                  style={{ position: "absolute", inset: 0, zIndex: 30 }}
+                  onClick={() => { setMenuOpen(false); setConfirmClear(false); }}
+                  aria-hidden="true"
+                />
+                <div style={{
+                  position: "absolute", top: 54, right: 10, zIndex: 31, minWidth: 200,
+                  background: "var(--app-surface)", border: "1px solid var(--app-line-strong)",
+                  borderRadius: 14, boxShadow: "0 14px 40px rgba(0,0,0,0.5)",
+                  padding: 6, animation: "gs-fade 0.15s ease",
+                }}>
+                  {orbMode === "chat" && (
+                    <button
+                      style={{
+                        display: "flex", alignItems: "center", gap: 10, width: "100%",
+                        background: "none", border: "none", cursor: "pointer", fontFamily: "inherit",
+                        padding: "10px 12px", borderRadius: 9, fontSize: 13, fontWeight: 600,
+                        color: confirmClear ? "#ff7b72" : "var(--app-text)", textAlign: "left",
+                      }}
+                      onClick={() => { clearChat(); if (!confirmClear) return; setMenuOpen(false); }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = "var(--app-tint-low, rgba(255,255,255,0.05))"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = "none"; }}
+                    >
+                      <Plus size={15} style={{ flexShrink: 0 }} />
+                      <span>{confirmClear ? "Tap again — old chat is saved in history" : "New chat"}</span>
+                    </button>
+                  )}
+                  {orbMode === "chat" && (
+                    <button
+                      style={{
+                        display: "flex", alignItems: "center", gap: 10, width: "100%",
+                        background: "none", border: "none", cursor: "pointer", fontFamily: "inherit",
+                        padding: "10px 12px", borderRadius: 9, fontSize: 13, fontWeight: 600,
+                        color: "var(--app-text)", textAlign: "left",
+                      }}
+                      onClick={() => { setPrefsOpen((v) => !v); setMenuOpen(false); }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = "var(--app-tint-low, rgba(255,255,255,0.05))"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = "none"; }}
+                    >
+                      <Brain size={15} style={{ flexShrink: 0 }} />
+                      <span>Preferences &amp; memory</span>
+                    </button>
+                  )}
+                  <button
+                    style={{
+                      display: "flex", alignItems: "center", gap: 10, width: "100%",
+                      background: "none", border: "none", cursor: "pointer", fontFamily: "inherit",
+                      padding: "10px 12px", borderRadius: 9, fontSize: 13, fontWeight: 600,
+                      color: "var(--app-text)", textAlign: "left",
+                    }}
+                    onClick={() => { haptics.selection(); setFullscreen((v) => !v); setMenuOpen(false); }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = "var(--app-tint-low, rgba(255,255,255,0.05))"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = "none"; }}
+                  >
+                    {fullscreen ? <Minimize2 size={15} style={{ flexShrink: 0 }} /> : <Maximize2 size={15} style={{ flexShrink: 0 }} />}
+                    <span>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</span>
+                  </button>
+                </div>
+              </>
+            )}
+
+            {fullscreen && (
+              <div style={{
+                flexShrink: 0, display: "flex", justifyContent: "center",
+                padding: "9px 16px", borderBottom: "1px solid var(--app-line)",
+                background: "var(--app-card)",
+              }}>
+                <span style={{
+                  display: "flex", borderRadius: 999, overflow: "hidden",
+                  border: "1px solid var(--app-line-strong)",
+                  background: "var(--app-surface)",
+                }}>
+                  {[["chat", "Chat"], ["study", "Study"]].map(([m, label]) => (
+                    <button
+                      key={m}
+                      onClick={() => {
+                        haptics.selection();
+                        // Same free-tier gate the old study entries enforced —
+                        // the in-orb toggle is not a bypass.
+                        if (m === "study" && orbMode !== "study" && freeTierPhase() === "free" && !studyConsumeRef.current) {
+                          if (!canUse("guidedStudy")) {
+                            setError(`Guided Study is limited to ${FREE_TIER_LIMITS.guidedStudiesTotal} sessions on the free plan — upgrade for unlimited.`);
+                            window.dispatchEvent(new CustomEvent("sc-open-premium"));
+                            return;
+                          }
+                          consume("guidedStudy");
+                          studyConsumeRef.current = true;
+                        }
+                        setOrbMode(m);
+                      }}
+                      style={{
+                        border: "none", cursor: "pointer", fontFamily: "inherit",
+                        padding: "7px 26px", fontSize: 12.5, fontWeight: 700,
+                        background: orbMode === m ? "var(--app-accent)" : "transparent",
+                        color: orbMode === m ? "#1a1207" : "var(--app-dim)",
+                        transition: "background 0.15s ease",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            )}
 
             {!online && orbMode === "chat" && (
               <div style={{ padding: "8px 16px", fontSize: 12, background: "rgba(245,166,35,0.1)", borderBottom: "1px solid rgba(245,166,35,0.35)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
@@ -1827,7 +1879,12 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
             ) : (
               <>
             {prefsOpen && (
-              <div style={{ padding: "11px 16px 12px", borderBottom: "1px solid var(--app-line-strong)", background: "var(--app-tint-low, rgba(255,255,255,0.03))", fontSize: 12, color: "var(--app-text)", flexShrink: 0, maxHeight: "46%", overflowY: "auto" }}>
+              <div style={{
+                position: "absolute", top: fullscreen ? 104 : 58, left: 12, right: 12, zIndex: 32,
+                background: "var(--app-surface)", border: "1px solid var(--app-line-strong)", borderRadius: 14,
+                boxShadow: "0 14px 40px rgba(0,0,0,0.5)", padding: "13px 16px 14px", fontSize: 12,
+                color: "var(--app-text)", maxHeight: "62%", overflowY: "auto", animation: "gs-fade 0.15s ease",
+              }}>
                 <div style={{ fontWeight: 800, marginBottom: 6 }}>How should I teach?</div>
                 <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
                   {[["auto", "Auto"], ["tutor", "Teach me"], ["quick", "Quick answers"]].map(([id, label]) => (
@@ -1880,7 +1937,10 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
                 )}
               </div>
             )}
-            <div style={{ position: "relative", flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+            <div style={{
+              position: "relative", flex: 1, display: "flex", flexDirection: "column", minHeight: 0,
+              ...(fullscreen ? { width: "100%", maxWidth: 740, marginLeft: "auto", marginRight: "auto" } : {}),
+            }}>
             {histOpen && (
               <div style={{
                 position: "absolute", inset: 0, zIndex: 20, display: "flex", flexDirection: "column",
@@ -2139,7 +2199,7 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
             </div>
 
             {showChips && (
-              <div style={s.chipsRow} className="gs-chips">
+              <div style={{ ...s.chipsRow, ...(fullscreen ? { width: "100%", maxWidth: 740, marginLeft: "auto", marginRight: "auto", boxSizing: "border-box" } : {}) }} className="gs-chips">
                 {chipsToShow.map((chip) => (
                   <button key={chip.label} style={s.chip} className="gs-chip" onClick={() => send(chip.prompt)}>
                     {chip.label}
@@ -2149,7 +2209,7 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
             )}
 
             {(attach || attachBusy) && (
-              <div style={s.attachRow}>
+              <div style={{ ...s.attachRow, ...(fullscreen ? { width: "100%", maxWidth: 740, marginLeft: "auto", marginRight: "auto", boxSizing: "border-box" } : {}) }}>
                 {attachBusy ? (
                   <span style={s.attachChip}>
                     <span className="gs-typing" style={{ color: "var(--app-dim)" }}><i /><i /><i /></span>
@@ -2218,7 +2278,7 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
               </div>
             )}
 
-            <div style={s.inputRow}>
+            <div style={{ ...s.inputRow, ...(fullscreen ? { width: "100%", maxWidth: 740, marginLeft: "auto", marginRight: "auto", boxSizing: "border-box", borderTop: "none", paddingTop: 4 } : {}) }}>
               <button
                 className={`gs-attach${attachMenu ? " gs-attachmenu-open" : ""}`}
                 style={{
