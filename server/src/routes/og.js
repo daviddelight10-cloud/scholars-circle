@@ -159,9 +159,11 @@ router.get("/folder/:token", async (req, res) => {
   }
 });
 
-// GET /og/exam/:token — unfurl page for an exam challenge link
-router.get("/exam/:token", async (req, res) => {
-  const canonical = `${SITE_URL}/exam/${encodeURIComponent(req.params.token)}`;
+// GET /og/exam/:token — unfurl page for an exam challenge link.
+// /og/daily/:token mirrors it for /daily/ share links — same card, canonical
+// pointing at the friendlier URL.
+async function examChallengeOg(req, res, pathPrefix) {
+  const canonical = `${SITE_URL}/${pathPrefix}/${encodeURIComponent(req.params.token)}`;
   try {
     const c = await prisma.examChallenge.findUnique({
       where: { token: req.params.token },
@@ -198,6 +200,9 @@ router.get("/exam/:token", async (req, res) => {
     console.error("OG exam error:", e);
     return send(res, { ...GENERIC, canonical });
   }
-});
+}
+
+router.get("/exam/:token", (req, res) => examChallengeOg(req, res, "exam"));
+router.get("/daily/:token", (req, res) => examChallengeOg(req, res, "daily"));
 
 export default router;

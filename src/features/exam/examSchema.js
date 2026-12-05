@@ -71,7 +71,7 @@ function resolveMcqCorrect(raw, options) {
   if (typeof v === "number") v = String.fromCharCode(65 + v);
   const s = String(v ?? "").trim();
   if (!s) return null;
-  const decorated = s.match(/^[([]?([A-Da-d])[)\].:\s-]/);
+  const decorated = s.match(/^[([]?([A-Fa-f])[)\].:\s-]/);
   const letter = decorated ? decorated[1].toUpperCase() : s.toUpperCase().charAt(0);
   if (options[letter]?.trim()) return letter;
   const want = normText(s);
@@ -99,18 +99,26 @@ export function normalizeQuestion(raw, index = 0) {
     explanation: String(raw.explanation || "").trim() || null,
     topic: String(raw.topic || "").trim() || null,
   };
+  // The paper's own question number rides along for every type — extraction
+  // retry tracks continuity across mcq and written questions alike.
+  if (Number.isFinite(raw.num) && raw.num > 0) q.num = Math.round(raw.num);
 
   if (type === "mcq") {
     let opts = raw.options;
     let options = null;
+    // Preserve however many options the source actually has — papers write
+    // A–D, sometimes A–E. Dropping a letter corrupts the answer key.
     if (Array.isArray(opts)) {
       options = {};
-      opts.slice(0, 4).forEach((v, i) => {
+      opts.slice(0, 6).forEach((v, i) => {
         options[String.fromCharCode(65 + i)] = String(v ?? "");
       });
     } else if (opts && typeof opts === "object") {
       options = {};
-      for (const k of ["A", "B", "C", "D"]) options[k] = String(opts[k] ?? "");
+      for (const k of Object.keys(opts).sort()) {
+        const key = k.trim().toUpperCase().charAt(0);
+        if (/^[A-F]$/.test(key)) options[key] = String(opts[k] ?? "");
+      }
     }
     if (!options || Object.values(options).filter((v) => v.trim()).length < 2) return null;
     let correct = resolveMcqCorrect(raw, options);

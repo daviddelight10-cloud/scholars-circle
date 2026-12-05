@@ -279,7 +279,7 @@ router.post("/daily", requireAuth, async (req, res) => {
     const live = await findLiveDaily(userId);
     if (live && !replace) {
       return res.json({
-        challenge: live.challenge, shareUrl: `/exam/${live.challenge.token}`, code: live.challenge.code,
+        challenge: live.challenge, shareUrl: `/daily/${live.challenge.token}`, code: live.challenge.code,
         questionCount: live.questionCount, existing: true,
       });
     }
@@ -351,7 +351,7 @@ router.post("/daily", requireAuth, async (req, res) => {
       },
     });
     res.json({
-      challenge, shareUrl: `/exam/${challenge.token}`, code: challenge.code,
+      challenge, shareUrl: `/daily/${challenge.token}`, code: challenge.code,
       questionCount: questions.length, poolSize: pool.length, existing: false,
     });
   } catch (err) {

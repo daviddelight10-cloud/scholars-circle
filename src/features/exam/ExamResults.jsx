@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { gradeObjectiveAnswer, isWrittenType, countByType, QUESTION_TYPES } from "./examSchema";
 import { getExamAttempts, addMissedToDeck } from "./examApi";
 import { canUse } from "../../lib/freeTier.js";
 import { openPremium } from "../../lib/premium.js";
-import { questEvent } from "../streak-survival/survivalStore.js";
+import { questEvent, loadSave } from "../streak-survival/survivalStore.js";
+import { sound, setSoundEnabled } from "../streak-survival/survivalAudio.js";
+import useConfetti from "../streak-survival/useConfetti.js";
 import ChallengeFinish from "./ChallengeFinish";
 
 // Result insights are a paid feature: free users keep their score, marks and
@@ -56,6 +58,39 @@ export default function ExamResults({ result, exam, sourceTitle, examResourceId,
   const pct = total > 0 ? Math.round((score / total) * 100) : 0;
   const passMark = exam?.config?.passMarkPct ?? 50;
   const passed = pct >= passMark;
+
+  // ── The reveal ───────────────────────────────────────────────────────────
+  // Confetti + fanfare scaled to the score. Below the pass mark: silence —
+  // a sad trombone on failure is demotivating, not fun. Topping a challenge
+  // leaderboard earns the full ceremony regardless of pct.
+  const { canvasRef: confettiRef, fire: fireConfetti } = useConfetti();
+  const celebratedRef = useRef(false);
+  useEffect(() => {
+    if (celebratedRef.current) return;
+    celebratedRef.current = true;
+    try { setSoundEnabled(loadSave().soundOn !== false); } catch { /* private mode */ }
+    const rank = result.challengeRank;
+    const timers = [];
+    const t = setTimeout(() => {
+      if (rank === 1) {
+        sound.perfect();
+        fireConfetti(160);
+        timers.push(setTimeout(() => fireConfetti(100), 650));
+      } else if (pct >= 90) {
+        sound.perfect();
+        fireConfetti(160);
+        timers.push(setTimeout(() => fireConfetti(80), 600));
+      } else if (pct >= 70) {
+        sound.levelup();
+        fireConfetti(90);
+      } else if (pct >= passMark) {
+        sound.milestone();
+        fireConfetti(40);
+      }
+    }, 450); // let the score land first, then the moment
+    return () => { clearTimeout(t); timers.forEach(clearTimeout); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const byType = countByType(items);
   const writtenCount = (byType.shortanswer || 0) + (byType.essay || 0);
 
@@ -267,6 +302,7 @@ export default function ExamResults({ result, exam, sourceTitle, examResourceId,
           <ReviewRow key={q.id || i} q={q} n={i + 1} obj={obj} ai={ai} answer={answer} photo={photo} lockInsights={!insightsOpen || lockedInsightIds.has(i)} hardLock={!insightsOpen} />
         ))}
       </div>
+      <canvas ref={confettiRef} className="confetti-canvas" />
     </div>
   );
 }

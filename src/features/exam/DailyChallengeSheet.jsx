@@ -136,7 +136,7 @@ export default function DailyChallengeSheet({ onClose, onCreated }) {
     }
   };
 
-  const url = done ? challengeUrl(done.challenge.token) : "";
+  const url = done ? challengeUrl(done.challenge.token, { daily: true }) : "";
   const text = done ? dailyShareText({ questions: done.questionCount, url: "" }).trim() : "";
   const copyLink = () => {
     navigator.clipboard?.writeText(url).then(() => {

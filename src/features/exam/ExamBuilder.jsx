@@ -84,7 +84,6 @@ export default function ExamBuilder({ file, sources = [], existingExam = null, r
     savedConfig.timeLimitMin > 0 ? savedConfig.timeLimitMin : 30
   );
   const [untimed, setUntimed] = useState(savedConfig.timeLimitMin === 0);
-  const [mode, setMode] = useState(savedConfig.mode === "practice" ? "practice" : "exam");
   const [selTypes, setSelTypes] = useState(savedConfig.types?.length ? savedConfig.types : ALL_TYPES);
   const [shuffleQ, setShuffleQ] = useState(savedConfig.shuffleQuestions !== false);
   const [shuffleO, setShuffleO] = useState(savedConfig.shuffleOptions !== false);
@@ -167,7 +166,6 @@ export default function ExamBuilder({ file, sources = [], existingExam = null, r
         name: name.trim() || `Exam — ${source?.title || "Material"}`,
         questionCount: count,
         timeLimitMin: untimed ? 0 : timeLimitMin,
-        mode,
         types: selTypes,
         shuffleQuestions: shuffleQ,
         shuffleOptions: shuffleO,
@@ -326,18 +324,6 @@ export default function ExamBuilder({ file, sources = [], existingExam = null, r
         {!untimed && (
           <Slider label="Time limit" value={timeLimitMin} min={5} max={180} step={5} onChange={setTimeLimitMin} format={(v) => `${v} min`} />
         )}
-
-        <div className="exb-field">
-          <div className="exb-field-head"><span>Mode</span></div>
-          <div className="exb-seg">
-            <button className={`exb-seg-btn${mode === "exam" ? " on" : ""}`} onClick={() => setMode("exam")}>
-              🎓 Exam<span>no feedback until you submit</span>
-            </button>
-            <button className={`exb-seg-btn${mode === "practice" ? " on" : ""}`} onClick={() => setMode("practice")}>
-              ⚡ Practice<span>instant feedback per question</span>
-            </button>
-          </div>
-        </div>
 
         <Toggle label="Shuffle questions" hint="Different order each attempt" checked={shuffleQ} onChange={setShuffleQ} />
         {selTypes.includes("mcq") && (

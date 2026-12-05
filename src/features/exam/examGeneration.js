@@ -1,6 +1,6 @@
 import { callAI, callAIMultimodal, extractJSON } from "../../lib/aiClient";
 import { chunkText } from "../../lib/extractFileText";
-import { countExistingMcqs, isQuestionBankDoc } from "../../lib/generationCore";
+import { countExistingMcqs, isQuestionBankDoc, chunkQuestionAware, questionNumbersIn } from "../../lib/generationCore";
 import { normalizeQuestion, normalizeExamPayload, ALL_TYPES, EXAM_VERSION } from "./examSchema";
 
 const AI_MODEL = { provider: "openrouter", model: "z-ai/glm-5.3-flash" };
@@ -149,12 +149,15 @@ function sanitizeAnalysis(parsed, heuristicTypes, mcqCount, writtenCount) {
   };
 }
 
-function buildQuestionsPrompt(text, { types, count, extractMode, language }) {
+function buildQuestionsPrompt(text, { types, count, extractMode, language, missingNums = null }) {
   const typeList = types.map((t) => TYPE_DESCRIPTIONS[t]).filter(Boolean).join("\n  ");
   const langNote = language && language !== "en" ? `\nWrite all questions and answers in the SAME language as the document (${language}).` : "";
 
   if (extractMode) {
-    return `You are an expert exam question extractor. Extract ALL questions that already exist in this content — preserving each question's original format. Do NOT invent new questions.${langNote}
+    const missingText = Array.isArray(missingNums) && missingNums.length
+      ? `\nIMPORTANT: extract ONLY the questions numbered ${missingNums.slice(0, 30).join(", ")} in the source — a first pass already captured the others. Each IS present below; find every one.`
+      : "";
+    return `You are an expert exam question extractor. Extract ALL questions that already exist in this content — preserving each question's original format. Do NOT invent new questions.${langNote}${missingText}
 
 """
 ${text}
@@ -165,13 +168,16 @@ CRITICAL INSTRUCTIONS:
 2. If no questions are found in this section, return an empty array [].
 3. Keep each question's original wording. Supported "type" values:
   ${typeList}
-4. Every question needs "marks" (use the document's mark allocation if shown, else 1 for objective types, 5 for shortanswer, 10 for essay).
-5. For written questions (shortanswer/essay): if the document includes an answer key or marking scheme use it for "modelAnswer"/"markingScheme"; otherwise write a concise model answer and marking scheme yourself.
+4. MCQs: preserve the paper's own options exactly — usually 4 (A–D), sometimes 5 (A–E) or 3. NEVER drop, invent or re-letter an option. If the document gives no answer key, work out the correct option yourself — never skip a question because its answer isn't printed.
+5. If a question is numbered in the source (e.g. "5." or "Question 5"), include "num": that number — required for every numbered question.
+6. Every question needs "marks" (use the document's mark allocation if shown, else 1 for objective types, 5 for shortanswer, 10 for essay).
+7. For written questions (shortanswer/essay): if the document includes an answer key or marking scheme use it for "modelAnswer"/"markingScheme"; otherwise write a concise model answer and marking scheme yourself. Keep explanations out unless the document itself provides them.
 
 Format:
 [
-  {"type":"mcq","question":"...","options":{"A":"..","B":"..","C":"..","D":".."},"correct":"A","explanation":"..","marks":1},
-  {"type":"essay","question":"...","modelAnswer":"...","markingScheme":["point 1","point 2"],"marks":10}
+  {"type":"mcq","num":1,"question":"...","options":{"A":"..","B":"..","C":"..","D":".."},"correct":"A","marks":1},
+  {"type":"mcq","num":2,"question":"...","options":{"A":"..","B":"..","C":"..","D":"..","E":".."},"correct":"E","marks":1},
+  {"type":"essay","num":3,"question":"...","modelAnswer":"...","markingScheme":["point 1","point 2"],"marks":10}
 ]`;
   }
 
@@ -247,7 +253,9 @@ export async function generateExam(text, images, config, analysis, onProgress) {
   const countBasedChunks = extractMode ? Math.min(MAX_CHUNKS, Math.ceil(targetCount / 15)) : Math.min(MAX_CHUNKS, Math.ceil(targetCount / QUESTIONS_PER_CHUNK));
   const desiredChunks = Math.max(textBasedChunks, countBasedChunks);
   const chunkSize = Math.max(MIN_CHUNK_SIZE, Math.ceil(text.length / desiredChunks));
-  const chunks = chunkText(text, chunkSize);
+  // Extraction chunks at numbered-question boundaries — a stem in one chunk
+  // with its options in the next dies in both.
+  const chunks = extractMode ? chunkQuestionAware(text, chunkSize) : chunkText(text, chunkSize);
   const perChunk = Math.max(4, Math.ceil(targetCount / chunks.length));
 
   onProgress?.(
@@ -257,6 +265,7 @@ export async function generateExam(text, images, config, analysis, onProgress) {
   );
 
   const allRows = [];
+  const chunkRows = chunks.map(() => []); // per-chunk rows — extraction retry needs the mapping
   let firstError = null;
   const failCount = { n: 0 };
   for (let start = 0; start < chunks.length; start += CONCURRENCY_LIMIT) {
@@ -273,20 +282,53 @@ export async function generateExam(text, images, config, analysis, onProgress) {
           for (let attempt = 0; attempt < 2; attempt++) {
             try {
               const raw = await callAI(prompt, AI_MODEL);
-              return mapQuestions(extractJSON(raw, "array"));
+              return { idx: i, rows: mapQuestions(extractJSON(raw, "array")) };
             } catch (err) {
               if (!firstError) firstError = err;
               if (attempt === 0) await new Promise((r) => setTimeout(r, 1000));
             }
           }
           failCount.n++;
-          return [];
+          return { idx: i, rows: [] };
         })()
       );
     }
     const results = await Promise.all(batch);
-    for (const r of results) allRows.push(...r);
+    for (const r of results) { chunkRows[r.idx].push(...r.rows); allRows.push(...r.rows); }
     onProgress?.(`Building questions… ${Math.min(allRows.length, targetCount)}/${extractMode ? "?" : targetCount}`);
+  }
+
+  // Extraction: number-anchored second pass — the paper's own numbering tells
+  // us exactly which questions are missing, so the retry asks for those
+  // specifically instead of re-reading the whole chunk hoping for different luck.
+  if (extractMode) {
+    const retryPlan = [];
+    chunks.forEach((chunk, idx) => {
+      const srcNums = questionNumbersIn(chunk);
+      if (!srcNums.length) return;
+      const got = new Set(chunkRows[idx].map((q) => q.num).filter(Boolean));
+      const missing = srcNums.filter((n) => !got.has(n));
+      if (missing.length) retryPlan.push({ idx, missing });
+    });
+    if (retryPlan.length) {
+      const totalMissing = retryPlan.reduce((s, r) => s + r.missing.length, 0);
+      onProgress?.(`Going back for ${totalMissing} missed question${totalMissing > 1 ? "s" : ""}…`);
+      for (let start = 0; start < retryPlan.length; start += CONCURRENCY_LIMIT) {
+        const batch = retryPlan.slice(start, start + CONCURRENCY_LIMIT).map(({ idx, missing }) =>
+          (async () => {
+            try {
+              const raw = await callAI(
+                buildQuestionsPrompt(chunks[idx], { types: effectiveTypes, count: 0, extractMode, language: analysis?.language, missingNums: missing }),
+                AI_MODEL
+              );
+              return { idx, rows: mapQuestions(extractJSON(raw, "array")) };
+            } catch { return { idx, rows: [] }; }
+          })()
+        );
+        const results = await Promise.all(batch);
+        for (const r of results) { chunkRows[r.idx].push(...r.rows); allRows.push(...r.rows); }
+      }
+    }
   }
 
   let questions = dedupeQuestions(allRows);

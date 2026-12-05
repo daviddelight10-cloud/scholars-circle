@@ -128,6 +128,8 @@ export default function AppRouter() {
       {/* Exam challenge — share-link landing. Public: guests see the exam meta
           and get sent to login; taking requires auth. */}
       <Route path="/exam/:token" element={<ExamChallengePage />} />
+      {/* Daily challenges share under /daily/ — same landing, friendlier URL */}
+      <Route path="/daily/:token" element={<ExamChallengePage />} />
 
       {/* Shared class test — share-link landing. Public: guests see the test
           meta and get sent to login; taking requires auth. */}

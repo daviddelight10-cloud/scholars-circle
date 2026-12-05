@@ -43,7 +43,7 @@ export default function ChallengeFinish({ token, result }) {
   const shown = showAll ? rest : rest.slice(0, VISIBLE_ROWS);
   const youHidden = !!you && you.rank > 3 && !shown.includes(you);
 
-  const url = challengeUrl(token);
+  const url = challengeUrl(token, { daily });
   const shareText = dailyShareText({ url, pct });
   const copy = () => {
     navigator.clipboard?.writeText(shareText).then(() => {

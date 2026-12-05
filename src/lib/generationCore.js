@@ -32,12 +32,81 @@ export const FREE_MCQ_TOTAL_CAP = 30;
 const CHARS_PER_QUESTION = 5000;
 const EXTRACT_RETRY_ROUNDS = 2;
 
+// ── Question-structure awareness (banks/past papers) ───────────────────────
+// Numbered-question line: "5.", "5)", "Q5.", "Question 5:" — the anchor both
+// for chunking (never split mid-question) and for extraction completeness
+// accounting (which numbers came back, which are missing).
+const QNUM_LINE_RE = /^\s*(?:0*(\d{1,3})[).:]\s+\S|Q0*(\d{1,3})[).:]?\s+\S|Question\s*0*(\d{1,3})[).:]?\s+\S)/im;
+
+/** The question numbers present in a text, in order of appearance. */
+export function questionNumbersIn(text) {
+  const nums = [];
+  const re = new RegExp(QNUM_LINE_RE.source, "gim");
+  let m;
+  while ((m = re.exec(text || ""))) {
+    const n = parseInt(m[1] || m[2] || m[3], 10);
+    if (n > 0 && n < 500) nums.push(n);
+  }
+  return nums;
+}
+
+/**
+ * Chunk text so numbered questions never straddle a boundary — the plain
+ * chunker slices at a character limit wherever it lands, and a stem in one
+ * chunk with its options in the next dies in both. Falls back to plain
+ * chunkText when the text carries no numbered-question structure.
+ */
+export function chunkQuestionAware(text, maxChars) {
+  if (text.length <= maxChars) return [text];
+  const lines = text.split("\n");
+  const starts = [];
+  let pos = 0;
+  const startRe = new RegExp(QNUM_LINE_RE.source, "i");
+  for (const line of lines) {
+    if (startRe.test(line)) starts.push(pos);
+    pos += line.length + 1;
+  }
+  if (starts.length < 3) return chunkText(text, maxChars);
+
+  // Segments run from one numbered line to the next — stem AND its options
+  // travel together by construction.
+  const segments = [];
+  for (let i = 0; i < starts.length; i++) {
+    segments.push(text.slice(starts[i], i + 1 < starts.length ? starts[i + 1] : text.length));
+  }
+  const preamble = text.slice(0, starts[0]).trim();
+
+  const chunks = [];
+  let cur = "";
+  for (const seg of segments) {
+    if (cur && cur.length + seg.length > maxChars) {
+      chunks.push(cur.trim());
+      cur = "";
+    }
+    if (seg.length > maxChars) {
+      // A single oversized question (reading-comprehension passages) — split
+      // plainly rather than blow the token budget on one giant prompt.
+      if (cur) { chunks.push(cur.trim()); cur = ""; }
+      for (const sub of chunkText(seg, maxChars)) chunks.push(sub.trim());
+      continue;
+    }
+    cur += seg;
+  }
+  if (cur.trim()) chunks.push(cur.trim());
+  if (preamble && chunks.length) chunks[0] = `${preamble}\n${chunks[0]}`;
+  return chunks.filter(Boolean);
+}
+
 export function buildMcqPrompt(text, questionCount, opts = {}) {
-  const { extractMode = false, expectedCount = 0, retryHint = false } = opts;
+  const { extractMode = false, expectedCount = 0, retryHint = false, missingNums = null } = opts;
   if (extractMode) {
     const countHint = expectedCount > 0 ? ` This section contains approximately ${expectedCount} questions — extract ALL of them.` : "";
     const retryText = retryHint ? " A previous pass missed questions — extract EVERY single one, do not stop early." : "";
-    return `You are an expert exam MCQ extractor. Extract ALL multiple-choice questions that already exist in this content and format them properly.${countHint}${retryText}
+    const hasMissing = Array.isArray(missingNums) && missingNums.length;
+    const missingText = hasMissing
+      ? ` Extract ONLY the questions numbered ${missingNums.slice(0, 30).join(", ")} in the source — a first pass already captured the others, do not repeat them. Each of these questions IS present in the text below; find every one of them.`
+      : "";
+    return `You are an expert exam MCQ extractor. ${hasMissing ? "Extract specific numbered questions from this content." : "Extract ALL multiple-choice questions that already exist in this content and format them properly."}${countHint}${retryText}${missingText}
 
 """
 ${text}
@@ -47,24 +116,30 @@ CRITICAL INSTRUCTIONS:
 1. Return ONLY a valid JSON array. No markdown, no code blocks, no extra text.
 2. Extract ONLY the questions that already exist in the content — do NOT generate new questions.
 3. If no questions are found in this section, return an empty array [].
-4. Each extracted question has exactly 4 options (A, B, C, D) and one correct answer — EXCEPT true/false questions, which use "format":"truefalse", no "options", and "correct": true or false. A true/false "question" must be a DECLARATIVE statement to be judged (e.g. "The SA node is the heart's primary pacemaker.") — never a question form.
-5. Preserve the original question text, options, and correct answer as written in the document.
-6. Include the explanation only if one is provided in the document; otherwise leave it empty.
-7. If a question or option involves math, equations, or chemical formulas, wrap each mathematical expression in single dollar signs for LaTeX rendering (e.g. $x^2 + y^2$, $\\frac{a}{b}$). Never leave raw \\frac or \\sqrt commands outside dollar delimiters.
+4. Preserve the paper's own options exactly — most questions have 4 (A–D), some have 5 (A–E) or 3. NEVER drop an option, never invent one, and never re-letter them. True/false items instead use "format":"truefalse", no "options", and "correct": true or false. A true/false "question" must be a DECLARATIVE statement to be judged (e.g. "The SA node is the heart's primary pacemaker.") — never a question form.
+5. Preserve the original question text, options, and correct answer as written in the document. If the document gives no answer key, work out the correct option yourself — never skip a question because its answer isn't printed.
+6. If a question is numbered in the source (e.g. "5." or "Question 5"), include "num": that number. This is required — it is how missing questions are tracked.
+7. Include the explanation ONLY if the document itself provides one — otherwise omit it entirely. Never compose your own explanation; brevity here is what lets every question fit.
+8. If a question or option involves math, equations, or chemical formulas, wrap each mathematical expression in single dollar signs for LaTeX rendering (e.g. $x^2 + y^2$, $\\frac{a}{b}$). Never leave raw \\frac or \\sqrt commands outside dollar delimiters.
 
 Format:
 [
   {
+    "num": 1,
     "question": "Question text?",
     "options": {"A":"...","B":"...","C":"...","D":"..."},
-    "correct": "A",
-    "explanation": "Brief explanation."
+    "correct": "A"
+  },
+  {
+    "num": 2,
+    "question": "A five-option question keeps all five:",
+    "options": {"A":"...","B":"...","C":"...","D":"...","E":"..."},
+    "correct": "E"
   },
   {
     "question": "The SA node is the heart's primary pacemaker.",
     "format": "truefalse",
-    "correct": true,
-    "explanation": "Brief explanation."
+    "correct": true
   }
 ]`;
   }
@@ -354,10 +429,14 @@ ${notes}
 export function countExistingMcqs(text) {
   if (!text || text.trim().length < 100) return 0;
 
-  // Count option-marker lines: A), B., (C), D:, a), (a), a. etc.
-  const optionMarkerRe = /^\s*\(?[A-Da-d][).:]\s+\S/gm;
+  // Count option-marker lines: A), B., (C), D:, a), (a), a. etc. — E included,
+  // with the divisor adapting so 5-option banks aren't over/under-counted.
+  const optionMarkerRe = /^\s*\(?[A-Ea-e][).:]\s+\S/gm;
   const optionMatches = text.match(optionMarkerRe) || [];
-  const optionGroups = Math.floor(optionMatches.length / 4);
+  const aMarkers = (text.match(/^\s*\(?[Aa][).:]\s+\S/gm) || []).length;
+  const eMarkers = (text.match(/^\s*\(?[Ee][).:]\s+\S/gm) || []).length;
+  const optsPerQ = aMarkers > 0 && eMarkers > aMarkers * 0.2 ? 5 : 4;
+  const optionGroups = Math.floor(optionMatches.length / optsPerQ);
 
   // Count numbered question stems: "1.", "1)", "Q1.", "Question 1:", etc.
   // Broader: any numbered line that looks like a question (with or without ?)
@@ -455,24 +534,55 @@ export function mapAiMcqsToRows(parsed) {
         };
       } else {
         const opts = q.options;
-        row = {
-          question: q.question,
-          options: Array.isArray(opts)
-            ? { A: opts[0] || "", B: opts[1] || "", C: opts[2] || "", D: opts[3] || "" }
-            : { A: opts.A || "", B: opts.B || "", C: opts.C || "", D: opts.D || "" },
-          correct: typeof q.correct === "number" ? ["A", "B", "C", "D"][q.correct] || "A" : String(q.correct),
-          explanation: q.explanation || "",
-        };
-        row.correct = row.correct.toUpperCase();
+        // Faithful option preservation — papers write 4 (A–D), sometimes 5
+        // (A–E), occasionally 3. Whatever the paper has is what the student
+        // gets; dropping or inventing an option corrupts the answer key.
+        const letters = [];
+        const options = {};
+        if (Array.isArray(opts)) {
+          opts.slice(0, 6).forEach((v, i) => {
+            const k = String.fromCharCode(65 + i);
+            options[k] = String(v ?? "");
+            letters.push(k);
+          });
+        } else if (opts && typeof opts === "object") {
+          for (const k of Object.keys(opts).sort()) {
+            const key = k.trim().toUpperCase().charAt(0);
+            if (/^[A-F]$/.test(key)) { options[key] = String(opts[k] ?? ""); letters.push(key); }
+          }
+        }
+        row = { question: q.question, options, correct: "", explanation: q.explanation || "" };
+        const rawCorrect = typeof q.correct === "number" ? letters[q.correct] || "" : String(q.correct ?? "");
+        // Correct may arrive decorated ("B)", "(b) …") or as full answer text.
+        const decorated = rawCorrect.trim().match(/^[([]?([A-Fa-f])[)\].:\s-]/);
+        let letter = decorated ? decorated[1].toUpperCase() : rawCorrect.trim().toUpperCase().charAt(0);
+        if (!(letter in options) || !String(options[letter] || "").trim()) {
+          // Fall back to matching the emitted answer text against options.
+          const want = rawCorrect.trim().toLowerCase();
+          letter = "";
+          if (want.length > 2) {
+            for (const k of letters) {
+              const opt = String(options[k] || "").trim().toLowerCase();
+              if (opt && (opt === want || want.includes(opt) || opt.includes(want))) { letter = k; break; }
+            }
+          }
+        }
+        row.correct = letter;
       }
       if (q.topic) row.topic = String(q.topic).slice(0, 60);
       if (["easy", "medium", "hard"].includes(String(q.difficulty).toLowerCase())) row.difficulty = String(q.difficulty).toLowerCase();
       if (["recall", "applied", "vignette"].includes(String(q.type).toLowerCase())) row.qtype = String(q.type).toLowerCase();
+      if (Number.isFinite(q.num) && q.num > 0) row.num = Math.round(q.num);
       return row;
     })
-    .filter((r) => r && r.question.trim() && (r.format === "tf"
-      ? r.options.A.trim() && r.options.B.trim()
-      : r.options.A.trim() && r.options.B.trim() && r.options.C.trim() && r.options.D.trim()));
+    .filter((r) => {
+      if (!r || !r.question.trim()) return false;
+      if (r.format === "tf") return r.options.A.trim() && r.options.B.trim();
+      // Valid when at least 2 real options exist AND the answer key points at
+      // one of them — an answer pointing at a missing/empty option is corrupt.
+      const filled = Object.entries(r.options).filter(([, v]) => String(v || "").trim());
+      return filled.length >= 2 && !!r.correct && String(r.options[r.correct] || "").trim().length > 0;
+    });
 }
 
 export function mapAiFlashcards(parsed) {
@@ -545,7 +655,10 @@ export async function generateMcqs(text, images, onProgress, options = {}) {
   const extractCountChunks = useExtractMode ? Math.min(chunkLimit, Math.ceil(existingCount / 15)) : 0;
   const desiredChunks = Math.max(textBasedChunks, countBasedChunks, extractCountChunks);
   const chunkSize = Math.max(MIN_CHUNK_SIZE, Math.ceil(text.length / desiredChunks));
-  const chunks = chunkText(text, chunkSize);
+  // Question-bank paths chunk at numbered-question boundaries — a stem in one
+  // chunk with its options in the next is unparseable in both, which is where
+  // banked questions used to die.
+  const chunks = (useExtractMode || harvestExisting) ? chunkQuestionAware(text, chunkSize) : chunkText(text, chunkSize);
   const totalPossible = chunks.length * QUESTIONS_PER_CHUNK;
   // Per-chunk expected question counts (extraction mode): run the same
   // heuristic on each chunk so underproducing sections can be detected and
@@ -730,22 +843,38 @@ export async function generateMcqs(text, images, onProgress, options = {}) {
 
   // Extraction mode: retry chunks that produced FEWER questions than their
   // per-chunk estimate, so a question-bank document yields its real count.
+  // Number-anchored when the paper is numbered: we know exactly which question
+  // numbers are missing and re-ask for those specifically — a blind "try
+  // harder" retry of the same prompt mostly reproduces the same subset.
   // Bounded by EXTRACT_RETRY_ROUNDS to cap token spend; deduped counts are
   // used so a retry that resurfaces the same questions doesn't look like progress.
   if (useExtractMode && allRows.length < existingCount) {
     const deficits = () => chunkResults
-      .map((r, idx) => ({ idx, expected: chunkExpected[idx], produced: dedupeMcqs(r.rows).length }))
-      .filter((d) => d.produced < d.expected);
+      .map((r, idx) => {
+        const srcNums = questionNumbersIn(chunks[idx]);
+        const gotNums = new Set(r.rows.map((x) => x.num).filter(Boolean));
+        const missing = srcNums.filter((n) => !gotNums.has(n));
+        return { idx, expected: chunkExpected[idx], produced: dedupeMcqs(r.rows).length, missing };
+      })
+      .filter((d) => d.produced < d.expected || d.missing.length > 0);
 
     for (let round = 0, pending = deficits(); pending.length > 0 && round < EXTRACT_RETRY_ROUNDS && allRows.length < existingCount; round++) {
       ensureNotAborted(signal);
-      onProgress?.(`Re-checking ${pending.length} section${pending.length > 1 ? "s" : ""} that may still have questions…`);
+      const totalMissing = pending.reduce((s, d) => s + d.missing.length, 0);
+      onProgress?.(totalMissing
+        ? `Going back for ${totalMissing} missed question${totalMissing > 1 ? "s" : ""}…`
+        : `Re-checking ${pending.length} section${pending.length > 1 ? "s" : ""} that may still have questions…`);
       for (let rStart = 0; rStart < pending.length; rStart += CONCURRENCY_LIMIT) {
         const rEnd = Math.min(rStart + CONCURRENCY_LIMIT, pending.length);
         const retryBatchPromises = [];
         for (let ri = rStart; ri < rEnd; ri++) {
           const d = pending[ri];
-          const prompt = buildMcqPrompt(chunks[d.idx], 0, { extractMode: true, expectedCount: d.expected, retryHint: true });
+          const prompt = buildMcqPrompt(chunks[d.idx], 0, {
+            extractMode: true,
+            expectedCount: d.expected,
+            retryHint: true,
+            ...(d.missing.length ? { missingNums: d.missing } : {}),
+          });
           retryBatchPromises.push(
             callAI(prompt, { provider: "openrouter", model: "z-ai/glm-5.3-flash" })
               .then((raw) => { try { return { idx: d.idx, rows: mapAiMcqsToRows(extractJSON(raw, "array")) }; } catch { return { idx: d.idx, rows: [] }; } })

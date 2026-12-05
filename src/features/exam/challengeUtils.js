@@ -20,9 +20,10 @@ export function fmtDuration(ms) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-/** Absolute origin-qualified share URL for a challenge token. */
-export function challengeUrl(token, origin = (typeof window !== "undefined" ? window.location.origin : "")) {
-  return `${origin}/exam/${token}`;
+/** Absolute origin-qualified share URL for a challenge token.
+ *  Daily challenges link under /daily/ — the URL should read as fun as the thing it points to. */
+export function challengeUrl(token, { daily = false, origin = (typeof window !== "undefined" ? window.location.origin : "") } = {}) {
+  return `${origin}/${daily ? "daily" : "exam"}/${token}`;
 }
 
 /** Copy for sharing a daily challenge (WhatsApp / native share / copy). */

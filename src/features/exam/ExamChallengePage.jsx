@@ -299,7 +299,7 @@ export default function ExamChallengePage() {
           <button
             className="exr-btn ghost"
             onClick={() => {
-              navigator.clipboard?.writeText(challengeUrl(token)).catch(() => {});
+              navigator.clipboard?.writeText(challengeUrl(token, { daily: isDaily })).catch(() => {});
             }}
           >
             🔗 Copy challenge link · code {meta.code}

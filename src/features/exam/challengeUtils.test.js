@@ -43,8 +43,12 @@ describe("fmtDuration", () => {
 });
 
 describe("challengeUrl", () => {
-  it("builds an /exam/<token> URL", () => {
-    expect(challengeUrl("abc123", "https://scholars.app")).toBe("https://scholars.app/exam/abc123");
+  it("builds an /exam/<token> URL by default", () => {
+    expect(challengeUrl("abc123", { origin: "https://scholars.app" })).toBe("https://scholars.app/exam/abc123");
+  });
+
+  it("builds a /daily/<token> URL for daily challenges", () => {
+    expect(challengeUrl("abc123", { origin: "https://scholars.app", daily: true })).toBe("https://scholars.app/daily/abc123");
   });
 });
 

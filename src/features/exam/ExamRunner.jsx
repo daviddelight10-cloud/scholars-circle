@@ -8,6 +8,8 @@ import {
 import { downscaleImage } from "../../lib/imageUtils.js";
 import { gradeWrittenAnswers, submitExamAttempt, getShopInventory, spendHintToken } from "./examApi";
 import ExamResults from "./ExamResults";
+import { sound, setSoundEnabled } from "../streak-survival/survivalAudio.js";
+import { loadSave } from "../streak-survival/survivalStore.js";
 import { useOverlayBackClose } from "../../hooks/useOverlayBackClose.js";
 import "./exam.css";
 
@@ -43,6 +45,14 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
   }, [practiceMode]);
 
   const isDaily = config.daily === true;
+  // Challenge runs (esp. dailies) get the fun layer: tactile clicks, progress
+  // milestones, submission drumroll. Correct/wrong sounds stay silent — they
+  // would leak the answer key before the one-shot submit.
+  const funMode = isDaily || !!challenge;
+
+  useEffect(() => {
+    try { setSoundEnabled(loadSave().soundOn !== false); } catch { /* private mode */ }
+  }, []);
   // Sessions are scoped per challenge so a solo attempt on the same exam
   // can't wrongly resume inside a challenge (or the reverse).
   const examId = (examResourceId || `local-${sourceTitle || "exam"}`) + (challenge?.id ? `:ch:${challenge.id}` : "");
@@ -123,6 +133,7 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
     setSubmitting(false);
     setResult(null);
     warnRef.current = { m5: false, m1: false };
+    milestoneRef.current = new Set();
     setSavedAt(0);
     setStarted(false); // back to the cover page
   }, [payload, config, examId, limitMs]);
@@ -206,10 +217,12 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
   // lock:false lets text inputs update without triggering practice-mode reveal
   const setAnswer = useCallback((value, { lock } = {}) => {
     setAnswers((prev) => ({ ...prev, [idx]: value }));
+    // Objective taps tick — text typing (lock:false) must not click per keystroke
+    if (funMode && lock !== false) sound.click();
     if (lock !== false && practiceMode && isObjectiveType(items?.[idx]?.type)) {
       setLocked((prev) => ({ ...prev, [idx]: true }));
     }
-  }, [idx, items, practiceMode]);
+  }, [idx, items, practiceMode, funMode]);
 
   const setPhoto = useCallback((dataUrl) => {
     setPhotos((prev) => {
@@ -230,6 +243,22 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
     const a = answers[i];
     return (a != null && a !== "") || !!photos[i];
   }, [answers, photos]);
+
+  // Progress milestones in challenge runs — encouragement, never feedback.
+  const milestoneRef = useRef(new Set());
+  useEffect(() => {
+    if (!funMode || !items?.length || !started || result) return;
+    const answeredCount = items.reduce((n, _, i) => n + (isAnswered(i) ? 1 : 0), 0);
+    const frac = answeredCount / items.length;
+    for (const [at, msg] of [[0.25, "⚡ 25% in — nice pace"], [0.5, "🔥 Halfway there — keep pushing"], [0.75, "🚀 75% — almost home"]]) {
+      if (frac >= at && !milestoneRef.current.has(at)) {
+        milestoneRef.current.add(at);
+        sound.milestone();
+        showToast(msg);
+        break; // one milestone per render — the next fires on the next answer
+      }
+    }
+  }, [answers, photos, items, started, result, funMode, isAnswered, showToast]);
 
   const pauseBankRef = useRef(0);
   const togglePause = useCallback(() => {
@@ -271,6 +300,7 @@ export default function ExamRunner({ exam, examResourceId, sourceTitle, challeng
     setSubmitting(true);
     setConfirmSubmit(false);
     clearExamSession(examId);
+    if (funMode) sound.chest(); // hand-in drumroll
 
     // 1. Objective grading (instant, local)
     const objective = {};

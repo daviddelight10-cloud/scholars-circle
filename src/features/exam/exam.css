@@ -870,3 +870,4 @@ html[data-theme="light"] .gxc-card.closed { background: #fff; }
 .exr-opt.elim { opacity: .28; filter: saturate(0); text-decoration: line-through; pointer-events: none; }
 .exr-hintbtn { padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(255,197,92,.35); background: rgba(255,197,92,.1); color: #FFC55C; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
 .exr-hintbtn:active { transform: scale(.95); }
+.exr-root .confetti-canvas{ position:fixed; inset:0; pointer-events:none; z-index:60; width:100vw; height:100vh; }
