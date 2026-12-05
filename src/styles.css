@@ -9141,3 +9141,58 @@ html[data-theme="light"] {
   --c-ffcc80: #7f4c00;
   --c-ffe9a8: #574100;
 }
+
+/* ── Leaderboard scopes (league / university / global / friends) ── */
+.lb-seg-ico { margin-right: 3px; font-size: 0.8em; }
+.lb-scope-id {
+  font-weight: 700; color: var(--app-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.lb-scope-id em { font-style: normal; color: var(--app-dim); font-weight: 500; }
+
+/* Scope/period switching — old board dims instead of flashing away */
+.lb-switching .lb-podium, .lb-switching .lb-list, .lb-switching .lb-pin {
+  opacity: 0.35; transition: opacity 0.18s ease; pointer-events: none;
+}
+.lb-podium, .lb-list, .lb-pin { transition: opacity 0.18s ease; }
+
+/* Sparse-university banner */
+.lb-sparse {
+  padding: 9px 14px; border-radius: 10px; font-size: 0.78rem; font-weight: 600;
+  border: 1px solid rgba(245,166,35,0.25); background: rgba(245,166,35,0.07);
+  color: var(--app-text); line-height: 1.45;
+}
+
+/* University on rows + podium (global scope) */
+.lb-meta-uni {
+  max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lb-meta { overflow: hidden; white-space: nowrap; }
+.lb-pod-uni {
+  font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--app-dim);
+  max-width: 96px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Institution picker sheet + CTA */
+.lb-uni-cta {
+  margin-top: 14px; width: 100%; padding: 12px 16px; border: none; border-radius: 12px;
+  background: #F5A623; color: #1A1300; font-size: 0.88rem; font-weight: 800;
+  font-family: inherit; cursor: pointer; transition: transform 0.12s ease, opacity 0.12s ease;
+  min-height: 46px;
+}
+.lb-uni-cta:disabled { opacity: 0.45; cursor: default; }
+.lb-uni-cta:not(:disabled):active { transform: scale(0.98); }
+.lb-empty .lb-uni-cta { width: auto; padding: 12px 28px; }
+.lb-uni-sheet { padding: 4px 2px 10px; }
+.lb-uni-sheet h3 { font-size: 1.05rem; font-weight: 800; margin: 0 0 6px; }
+.lb-uni-sub { color: var(--app-dim); font-size: 0.82rem; margin: 0 0 16px; line-height: 1.5; }
+.lb-uni-err { color: #FF5470; font-size: 0.78rem; margin: 10px 0 0; }
+
+/* Scope chips squeeze on narrow phones — drop the icons first */
+@media (max-width: 380px) {
+  .lb-seg-ico { display: none; }
+}
+
+/* Period row is the secondary axis — quieter than the scope switcher */
+.lb-period-row .lb-seg { background: transparent; border-color: var(--app-tint-soft); }
+.lb-period-row .lb-seg-btn { padding: 5px 8px; min-height: 30px; font-size: 0.7rem; }

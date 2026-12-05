@@ -101,13 +101,20 @@ router.put("/", requireAuth, async (req, res) => {
       }
     }
 
+    // universityId is only written when the client actually sent it (or an
+    // institution name to resolve). null is NOT stripped by the undefined-pass
+    // below — without this guard every partial save (a bio edit, an avatar
+    // change) silently wiped the user's university affiliation.
+    const uniTouched = Object.prototype.hasOwnProperty.call(req.body, "universityId")
+      || Object.prototype.hasOwnProperty.call(req.body, "institution");
+
     const data = {
       fullName,
       avatar,
       discipline,
       level,
       institution,
-      universityId: resolvedUniversityId,
+      ...(uniTouched && { universityId: resolvedUniversityId }),
       schoolName,
       department,
       programme,

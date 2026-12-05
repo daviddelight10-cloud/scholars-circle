@@ -4,6 +4,10 @@ import { Avatar } from "../features/feed/feedUi.jsx";
 import { levelProgress } from "../features/streak-survival/survivalStore.js";
 import { useUI } from "../contexts/UIContext.jsx";
 import { useOverlayBackClose } from "../hooks/useOverlayBackClose.js";
+import { getUniversities, FALLBACK_INSTITUTIONS } from "../lib/universities.js";
+import { saveMyProfile } from "../lib/profileApi.js";
+import { haptics } from "../lib/haptics.js";
+import UniversitySelect from "./UniversitySelect.jsx";
 import PremName from "./PremName.jsx";
 
 const TIER_META = {
@@ -12,6 +16,20 @@ const TIER_META = {
   gold:     { icon: "🥇", color: "#F5C542" },
   platinum: { icon: "💠", color: "var(--c-7cc7ff)" },
   diamond:  { icon: "💎", color: "var(--c-c0b2ff)" },
+};
+
+const SCOPES = [
+  { id: "league", icon: "🏆", label: "League" },
+  { id: "university", icon: "🏫", label: "My Uni" },
+  { id: "global", icon: "🌍", label: "Global" },
+  { id: "friends", icon: "👥", label: "Friends" },
+];
+const SCOPE_LS_KEY = "sc:lb-scope";
+const loadScope = () => {
+  try {
+    const s = localStorage.getItem(SCOPE_LS_KEY);
+    return SCOPES.some((x) => x.id === s) ? s : "league";
+  } catch { return "league"; }
 };
 
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -26,7 +44,10 @@ export function Leaderboard({ token }) {
   const [loading, setLoading] = useState(true);
   const [initialLoadDone, setInitialLoadDone] = useState(false);
   const [period, setPeriod] = useState("weekly"); // daily | weekly | monthly | all
-  const [friendsOnly, setFriendsOnly] = useState(false);
+  const [scope, setScope] = useState(loadScope); // league | university | global | friends
+  const [scopeMeta, setScopeMeta] = useState(null); // { universityName, memberCount }
+  const [noUniversity, setNoUniversity] = useState(false);
+  const [switching, setSwitching] = useState(false); // scope/period transition — dim, don't flash
   const [leagueInfo, setLeagueInfo] = useState(null);
   const [zones, setZones] = useState(null); // { promote, demote } — weekly league race only
   const [meEntry, setMeEntry] = useState(null); // server's pinned-row payload
@@ -39,11 +60,18 @@ export function Leaderboard({ token }) {
   const [totalCount, setTotalCount] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [countdown, setCountdown] = useState("");
+  // Inline institution picker — users with no university on file fix it
+  // without leaving the board.
+  const [uniSheetOpen, setUniSheetOpen] = useState(false);
+  const [uniResults, setUniResults] = useState([]);
+  const [uniValue, setUniValue] = useState("");
+  const [uniId, setUniId] = useState(null);
+  const [uniSaving, setUniSaving] = useState(false);
+  const [uniError, setUniError] = useState("");
 
   const fetchLeaderboard = useCallback(() => {
     if (!token) return;
-    const params = new URLSearchParams({ period, page: String(page), limit: "50" });
-    if (friendsOnly) params.set("friends", "true");
+    const params = new URLSearchParams({ period, page: String(page), limit: "50", scope });
     fetch(`${API_BASE}/users/leaderboard?${params}`, { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => r.json())
       .then((data) => {
@@ -51,13 +79,17 @@ export function Leaderboard({ token }) {
         setBoard((prev) => (page === 1 ? entries : [...prev, ...entries]));
         setTotalCount(data.total || entries.length);
         setHasMore(!!data.hasMore);
-        if (data.league) setLeagueInfo(data.league);
+        setNoUniversity(!!data.noUniversity);
+        setScopeMeta(data.scopeMeta || null);
+        // Non-league scopes ship league: null — clear stale tier state so the
+        // decorations don't leak across scopes.
+        setLeagueInfo(data.league || null);
         setZones(data.zones || null);
-        if (data.me) setMeEntry(data.me);
+        setMeEntry(data.me || null);
       })
       .catch(() => {})
-      .finally(() => { setLoading(false); setInitialLoadDone(true); });
-  }, [token, period, friendsOnly, page]);
+      .finally(() => { setLoading(false); setSwitching(false); setInitialLoadDone(true); });
+  }, [token, period, scope, page]);
 
   useEffect(() => { fetchLeaderboard(); }, [fetchLeaderboard]);
 
@@ -68,8 +100,49 @@ export function Leaderboard({ token }) {
     return () => clearInterval(id);
   }, [token, fetchLeaderboard, page]);
 
-  const changePeriod = (p) => { setPeriod(p); setPage(1); };
-  const toggleFriendsOnly = () => { setFriendsOnly((v) => !v); setPage(1); };
+  const changePeriod = (p) => {
+    if (p === period) return;
+    haptics.selection();
+    setPeriod(p); setPage(1); setSwitching(true);
+  };
+  const changeScope = (s) => {
+    if (s === scope) return;
+    haptics.selection();
+    try { localStorage.setItem(SCOPE_LS_KEY, s); } catch { /* private mode */ }
+    setScope(s); setPage(1); setSwitching(true);
+  };
+
+  // Universities for the picker — loaded once when the sheet first opens.
+  useEffect(() => {
+    if (!uniSheetOpen || uniResults.length) return;
+    getUniversities()
+      .then((rows) => {
+        if (!rows?.length) return;
+        const normalized = rows.map((r) => ({ id: r.id, name: r.name, type: r.type || "university", city: r.city || null }));
+        const existing = new Set(normalized.map((r) => r.name.toLowerCase()));
+        setUniResults([...normalized, ...FALLBACK_INSTITUTIONS.filter((f) => !existing.has(f.name.toLowerCase()))]);
+      })
+      .catch(() => {});
+  }, [uniSheetOpen, uniResults.length]);
+
+  const saveUniversity = async () => {
+    if (!uniValue.trim() || uniSaving) return;
+    setUniSaving(true);
+    setUniError("");
+    try {
+      await saveMyProfile({ universityId: uniId || null, institution: uniValue.trim() });
+      haptics.success();
+      setUniSheetOpen(false);
+      setNoUniversity(false);
+      setSwitching(true);
+      setPage(1);
+      fetchLeaderboard();
+    } catch (e) {
+      setUniError(e?.message || "Couldn't save — try again");
+    } finally {
+      setUniSaving(false);
+    }
+  };
 
   // Countdown to the Monday reset — anchored to Lagos midnight like the
   // server's league job (Africa/Lagos is UTC+1 year-round, no DST), so the
@@ -97,11 +170,12 @@ export function Leaderboard({ token }) {
   // mobile nav while it's open (iOS paints body children above #root), and
   // give it the standard back-gesture close.
   useOverlayBackClose(() => setSelectedUser(null), { open: !!selectedUser });
+  useOverlayBackClose(() => setUniSheetOpen(false), { open: uniSheetOpen });
   useEffect(() => {
-    if (!selectedUser) return;
+    if (!selectedUser && !uniSheetOpen) return;
     setMobileNavHidden(true);
     return () => setMobileNavHidden(false);
-  }, [selectedUser]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedUser, uniSheetOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch live profile when a row is tapped
   useEffect(() => {
@@ -146,7 +220,7 @@ export function Leaderboard({ token }) {
   // except "Day", where it's trivially zero.
   const showTrend = period !== "daily";
   const zoneOf = (rank) => {
-    if (!zones || friendsOnly || period !== "weekly") return null;
+    if (!zones || scope !== "league" || period !== "weekly") return null;
     if (totalCount <= zones.promote + zones.demote) return null;
     if (rank <= zones.promote) return "promote";
     if (rank > totalCount - zones.demote) return "demote";
@@ -169,6 +243,9 @@ export function Leaderboard({ token }) {
           <Avatar user={e} size={rank === 1 ? 56 : 44} premium={e.premium} />
         </div>
         <span className="lb-pod-name">{e.premium ? <PremName name={name} /> : name}</span>
+        {scope === "global" && e.university && (
+          <span className="lb-pod-uni" title={e.university}>🏫 {e.university}</span>
+        )}
         <LvlChip xp={e.totalXP} />
         <span className="lb-pod-xp">{(e.xp || 0).toLocaleString()} XP</span>
       </button>
@@ -176,20 +253,50 @@ export function Leaderboard({ token }) {
   };
 
   return (
-    <div className="lb-root">
-      {/* Header: league chip + my rank + reset countdown (tab title lives in pg-head) */}
+    <div className={`lb-root${switching ? " lb-switching" : ""}`}>
+      {/* Header: scope identity + my rank. The tier chip and reset countdown
+          are league-race machinery — other scopes just get the clean rank. */}
       <div className="lb-head">
         <div className="lb-head-sub">
-          <span className="lb-tier" style={{ color: tier.color }}>
-            {tier.icon} {cap(leagueInfo?.tier || "bronze")} Circle
-          </span>
+          {scope === "league" && (
+            <span className="lb-tier" style={{ color: tier.color }}>
+              {tier.icon} {cap(leagueInfo?.tier || "bronze")} Circle
+            </span>
+          )}
+          {scope === "university" && scopeMeta?.universityName && (
+            <span className="lb-scope-id" title={scopeMeta.universityName}>
+              🏫 {scopeMeta.universityName}
+              {scopeMeta.memberCount > 0 && <em> · {scopeMeta.memberCount} scholar{scopeMeta.memberCount === 1 ? "" : "s"}</em>}
+            </span>
+          )}
+          {scope === "global" && (
+            <span className="lb-scope-id">
+              🌍 Every scholar{scopeMeta?.memberCount > 0 ? <em> · {scopeMeta.memberCount.toLocaleString()} ranked</em> : null}
+            </span>
+          )}
+          {scope === "friends" && (
+            <span className="lb-scope-id">👥 Scholars you follow</span>
+          )}
           {myRank && <span className="lb-head-rank">#{myRank}</span>}
-          {period === "weekly" && countdown && <span className="lb-head-reset">resets in {countdown}</span>}
+          {scope === "league" && period === "weekly" && countdown && <span className="lb-head-reset">resets in {countdown}</span>}
         </div>
       </div>
 
-      {/* Scope: period segment + friends toggle */}
+      {/* Scope — WHO you're ranked against. Period — over what time. */}
       <div className="lb-scope">
+        <div className="lb-seg">
+          {SCOPES.map(({ id, icon, label }) => (
+            <button
+              key={id}
+              className={`lb-seg-btn${scope === id ? " on" : ""}`}
+              onClick={() => changeScope(id)}
+            >
+              <span className="lb-seg-ico">{icon}</span>{label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="lb-scope lb-period-row">
         <div className="lb-seg">
           {[["daily", "Day"], ["weekly", "Week"], ["monthly", "Month"], ["all", "All-time"]].map(([id, label]) => (
             <button
@@ -201,23 +308,25 @@ export function Leaderboard({ token }) {
             </button>
           ))}
         </div>
-        <button
-          className={`lb-friends${friendsOnly ? " on" : ""}`}
-          onClick={toggleFriendsOnly}
-        >
-          👥 Friends
-        </button>
       </div>
 
+      {/* Sparse-university banner — honest about thin data, turns it into a
+          growth loop instead of pretending a 3-person board is a race. */}
+      {scope === "university" && !noUniversity && scopeMeta && scopeMeta.memberCount < 10 && initialLoadDone && (
+        <div className="lb-sparse">
+          🌱 Only {scopeMeta.memberCount} scholar{scopeMeta.memberCount === 1 ? "" : "s"} from your school here yet — invite your coursemates and make this a real race.
+        </div>
+      )}
+
       {/* Zone legend — the stakes of the weekly race, visible at a glance */}
-      {zones && !friendsOnly && totalCount > zones.promote + zones.demote && (
+      {zones && scope === "league" && totalCount > zones.promote + zones.demote && (
         <div className="lb-zones-legend">
           <span className="lb-zl up">▲ top {zones.promote} promote</span>
           <span className="lb-zl down">▼ bottom {zones.demote} demote</span>
         </div>
       )}
 
-      {leagueInfo && period === "weekly" && (leagueInfo.promoted || leagueInfo.demoted) && (
+      {leagueInfo && scope === "league" && period === "weekly" && (leagueInfo.promoted || leagueInfo.demoted) && (
         <div className={`lb-league-note ${leagueInfo.promoted ? "up" : "down"}`}>
           {leagueInfo.promoted ? "⬆ Promoted last week — keep it up!" : "⬇ Demoted last week — climb back!"}
         </div>
@@ -233,12 +342,23 @@ export function Leaderboard({ token }) {
         </div>
       )}
 
-      {/* Empty state */}
-      {initialLoadDone && board.length === 0 && token && (
+      {/* Empty states — scoped honestly: no-university gets the fix-it-here
+          CTA, friends gets the follow nudge, everything else is a fresh race. */}
+      {initialLoadDone && noUniversity && scope === "university" && (
+        <div className="lb-empty">
+          <div className="lb-empty-ico">🏫</div>
+          <h3>Set your school first</h3>
+          <p>Once we know your university, you'll see exactly how you rank among the scholars there.</p>
+          <button className="lb-uni-cta" onClick={() => setUniSheetOpen(true)}>
+            Choose my school
+          </button>
+        </div>
+      )}
+      {initialLoadDone && !noUniversity && board.length === 0 && token && (
         <div className="lb-empty">
           <div className="lb-empty-ico">🏆</div>
           <h3>No rankings yet</h3>
-          <p>{friendsOnly ? "Follow some scholars to see them here!" : "Be the first to study and claim the #1 spot!"}</p>
+          <p>{scope === "friends" ? "Follow some scholars to see them here!" : "Be the first to study and claim the #1 spot!"}</p>
         </div>
       )}
 
@@ -268,10 +388,13 @@ export function Leaderboard({ token }) {
                 <span className="lb-name">
                   <span className="lb-nm">{e.premium ? <PremName name={e.isMe ? "You" : (e.fullName || e.username)} /> : (e.isMe ? "You" : (e.fullName || e.username))}</span>
                   <span className="lb-meta">
-                    {e.streak > 0 && <>🔥 {e.streak}d</>}
-                    {e.streak > 0 && e.duelWins > 0 && " · "}
-                    {e.duelWins > 0 && <span title={`${e.duelWins} duel win${e.duelWins === 1 ? "" : "s"} this week`}>⚔️ {e.duelWins}</span>}
-                    {(e.streak > 0 || e.duelWins > 0) && " · "}
+                    {scope === "global" && e.university && (
+                      <span className="lb-meta-uni" title={e.university}>🏫 {e.university} · </span>
+                    )}
+                    {e.streak > 0 && <>🔥 {e.streak}d · </>}
+                    {scope === "league" && e.duelWins > 0 && (
+                      <span title={`${e.duelWins} duel win${e.duelWins === 1 ? "" : "s"} this week`}>⚔️ {e.duelWins} · </span>
+                    )}
                     <LvlChip xp={e.totalXP} />
                   </span>
                 </span>
@@ -320,6 +443,37 @@ export function Leaderboard({ token }) {
       )}
 
       {!token && <p className="muted" style={{ marginTop: 12, textAlign: "center" }}>Connect to the backend to see real rankings.</p>}
+
+      {/* Institution picker — fix the missing university without leaving the board */}
+      {uniSheetOpen && (
+        <div className="lb-sheet-back" onClick={() => setUniSheetOpen(false)}>
+          <div className="lb-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="lb-sheet-handle" />
+            <div className="lb-uni-sheet">
+              <h3>Where do you study?</h3>
+              <p className="lb-uni-sub">Your university board ranks you against scholars at your own school — and it's how coursemates find you.</p>
+              <UniversitySelect
+                value={uniValue}
+                onChange={(val, uni) => {
+                  setUniValue(val);
+                  setUniId(uni && uni.id ? uni.id : null);
+                }}
+                universities={uniResults}
+                placeholder="Search your university, polytechnic or college…"
+                autoFocus
+              />
+              {uniError && <p className="lb-uni-err">{uniError}</p>}
+              <button
+                className="lb-uni-cta"
+                disabled={!uniValue.trim() || uniSaving}
+                onClick={saveUniversity}
+              >
+                {uniSaving ? "Saving…" : "Save & see my board"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Profile sheet */}
       {selectedUser && (

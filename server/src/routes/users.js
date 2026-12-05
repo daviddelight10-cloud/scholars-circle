@@ -103,7 +103,15 @@ router.get("/me/department", requireAuth, async (req, res) => {
 // Leaderboard: accessible to all authenticated users
 router.get("/leaderboard", requireAuth, async (req, res) => {
   try {
-  const { period = "all", friends = "false", page = "1", limit = "50" } = req.query;
+  const { period = "all", friends = "false", page = "1", limit = "50", scope: scopeRaw } = req.query;
+
+  // Scope: the weekly league cohort race (default, back-compat), the
+  // requester's university, the whole app, or followed scholars. The legacy
+  // friends=true flag still works for older clients.
+  const scope = ["league", "university", "global", "friends"].includes(scopeRaw)
+    ? scopeRaw
+    : (friends === "true" ? "friends" : "league");
+  const isFriends = scope === "friends";
 
   // Ensure current user has a league assignment for this week
   const weekStart = getWeekStart();
@@ -121,13 +129,13 @@ router.get("/leaderboard", requireAuth, async (req, res) => {
   const todayStart = new Date(now);
   todayStart.setHours(0, 0, 0, 0);
 
-  const isFriends = friends === "true";
-
-  // Scope: followed users + self, or the requester's weekly cohort — the
-  // small race (~28 scholars) instead of the anonymous tier-wide crowd.
-  // Null-cohort rows (legacy, pre-backfill) race as one implicit cohort.
+  // Scope: followed users + self, the requester's weekly cohort (~28 scholars
+  // — null-cohort legacy rows race as one implicit cohort), everyone at the
+  // requester's university, or every student on the app.
   let scopeIds;
   let leagueRows = [];
+  let scopeMeta = null;
+  let cacheScope;
   if (isFriends) {
     const followingIds = await prisma.userFollow.findMany({
       where: { followerId: req.user.sub },
@@ -139,6 +147,50 @@ router.get("/leaderboard", requireAuth, async (req, res) => {
       where: { userId: { in: scopeIds } },
       select: { userId: true, weeklyXP: true, weekStart: true },
     });
+    cacheScope = `f:${req.user.sub}`;
+  } else if (scope === "university") {
+    const myProfile = await prisma.userProfile.findUnique({
+      where: { userId: req.user.sub },
+      select: { universityId: true, university: { select: { name: true, type: true } } },
+    });
+    if (!myProfile?.universityId) {
+      // No institution on file — the client renders a set-your-school CTA
+      // rather than a broken empty board.
+      return res.json({ entries: [], total: 0, noUniversity: true, myRank: null, me: null, hasMore: false, zones: null, league: null, scopeMeta: null });
+    }
+    const members = await prisma.userProfile.findMany({
+      where: { universityId: myProfile.universityId },
+      select: { userId: true },
+    });
+    scopeIds = members.map((m) => m.userId);
+    leagueRows = await prisma.userLeague.findMany({
+      where: { userId: { in: scopeIds } },
+      select: { userId: true, weeklyXP: true, weekStart: true },
+    });
+    scopeMeta = {
+      universityName: myProfile.university?.name || null,
+      universityType: myProfile.university?.type || null,
+      memberCount: scopeIds.length,
+    };
+    cacheScope = `u:${myProfile.universityId}`;
+  } else if (scope === "global") {
+    // Every student on the app. The id enumeration reads one indexed column
+    // and the aggregate cache key is shared across ALL users — one
+    // computation per 45s serves everyone, cheaper per-user than the cohort
+    // boards. When scale outgrows in-memory ordering, all-time/weekly can
+    // switch to SQL-level ORDER BY/LIMIT pagination; daily/monthly already
+    // ride the indexed xpEvent.createdAt scan.
+    const students = await prisma.user.findMany({
+      where: { role: "STUDENT" },
+      select: { id: true },
+    });
+    scopeIds = students.map((s) => s.id);
+    leagueRows = await prisma.userLeague.findMany({
+      where: { userId: { in: scopeIds } },
+      select: { userId: true, weeklyXP: true, weekStart: true },
+    });
+    scopeMeta = { memberCount: scopeIds.length };
+    cacheScope = "g:all";
   } else {
     const cohortFilter = myCohort == null ? { tier: myTier } : { tier: myTier, cohort: myCohort };
     leagueRows = await prisma.userLeague.findMany({
@@ -147,13 +199,14 @@ router.get("/leaderboard", requireAuth, async (req, res) => {
     });
     scopeIds = leagueRows.map((l) => l.userId);
     if (!scopeIds.includes(req.user.sub)) scopeIds.push(req.user.sub);
+    cacheScope = `t:${myTier}:${myCohort ?? "legacy"}:${weekStart.toISOString().slice(0, 10)}`;
   }
 
   const pageNum = Math.max(1, parseInt(page) || 1);
   const limitNum = Math.min(200, Math.max(1, parseInt(limit) || 50));
 
   // Aggregates (cached): XP per user for the period + today + rank order.
-  const cacheKey = `${period}|${isFriends ? `f:${req.user.sub}` : `t:${myTier}:${myCohort ?? "legacy"}:${weekStart.toISOString().slice(0, 10)}`}`;
+  const cacheKey = `${period}|${cacheScope}`;
   const { order, xpMap, dailyMap, trendMap } = await boardAggregates(cacheKey, {
     userIds: scopeIds,
     period,
@@ -180,7 +233,7 @@ router.get("/leaderboard", requireAuth, async (req, res) => {
       activationExpiry: true,
       role: true,
       progress: { select: { xp: true, streak: true, mastery: true } },
-      userProfile: { select: { avatar: true } },
+      userProfile: { select: { avatar: true, university: { select: { name: true } } } },
     },
   });
   const byId = new Map(pageUsers.map((u) => [u.id, u]));
@@ -216,6 +269,7 @@ router.get("/leaderboard", requireAuth, async (req, res) => {
       avgMastery: Math.round(avgMastery),
       trend: trendMap.get(id) || 0,
       duelWins: duelWins.get(id) || 0,
+      university: user.userProfile?.university?.name || null,
     };
   };
 
@@ -234,7 +288,7 @@ router.get("/leaderboard", requireAuth, async (req, res) => {
   }
 
   // Promotion/demotion zones — only meaningful for the league cohort race.
-  const showZones = period === "weekly" && !isFriends;
+  const showZones = scope === "league" && period === "weekly";
   const zone = showZones ? zoneSize(totalCount) : 0;
 
   res.json({
@@ -246,13 +300,14 @@ router.get("/leaderboard", requireAuth, async (req, res) => {
     limit: limitNum,
     hasMore: pageNum * limitNum < totalCount,
     zones: showZones ? { promote: zone, demote: zone } : null,
-    league: {
+    scopeMeta,
+    league: scope === "league" ? {
       tier: myTier,
       promoted: myPromoted,
       demoted: myDemoted,
       weekStart: myLeague?.weekStart || weekStart,
       totalInLeague: totalCount,
-    },
+    } : null,
   });
   } catch (error) {
     console.error("Leaderboard error:", error);
