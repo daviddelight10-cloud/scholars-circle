@@ -90,12 +90,26 @@ const MAT_TYPE_ICON = {
   docx: "📄", txt: "📄", summary: "📋",
 };
 
-function MaterialCard({ mat, onOpen, onQuiz, onPractice, onShare }) {
+function MaterialCard({ mat, onOpen, onQuiz, onPractice, onShare, onSave }) {
+  const [moreOpen, setMoreOpen] = useState(false);
   const meta = [
     mat.courseCode || mat.subject || null,
     mat.questionCount ? `${mat.questionCount} questions` : null,
     mat.folderName ? `📁 ${mat.folderName}` : null,
   ].filter(Boolean).join(" · ");
+  const menuItem = (label, fn) => (
+    <button
+      key={label}
+      onClick={() => { setMoreOpen(false); fn(mat); }}
+      style={{
+        display: "block", width: "100%", textAlign: "left",
+        background: "none", border: "none", cursor: "pointer", fontFamily: "inherit",
+        padding: "9px 12px", borderRadius: 8, fontSize: 12.5, fontWeight: 600, color: "var(--app-text)",
+      }}
+    >
+      {label}
+    </button>
+  );
   return (
     <div className="gs-mat-card">
       <div className="gs-mat-head">
@@ -116,8 +130,35 @@ function MaterialCard({ mat, onOpen, onQuiz, onPractice, onShare }) {
           <button className="gs-mat-btn primary" onClick={() => onOpen(mat)}>Open</button>
         )}
         <button className="gs-mat-btn" onClick={() => onQuiz(mat)}>Quiz me</button>
-        <button className="gs-mat-btn" onClick={() => onPractice(mat)}>Practice</button>
-        {mat.shareToken && <button className="gs-mat-btn" onClick={() => onShare?.(mat)}>Share</button>}
+        <span style={{ position: "relative", display: "inline-block" }}>
+          <button
+            className="gs-mat-btn"
+            onClick={() => setMoreOpen((v) => !v)}
+            aria-label="More actions"
+            aria-expanded={moreOpen}
+            style={{ display: "inline-flex", alignItems: "center", gap: 2 }}
+          >
+            <MoreVertical size={13} />
+          </button>
+          {moreOpen && (
+            <>
+              <div
+                style={{ position: "fixed", inset: 0, zIndex: 40 }}
+                onClick={() => setMoreOpen(false)}
+                aria-hidden="true"
+              />
+              <div style={{
+                position: "absolute", bottom: "calc(100% + 6px)", right: 0, zIndex: 41, minWidth: 168,
+                background: "var(--app-surface)", border: "1px solid var(--app-line-strong)",
+                borderRadius: 12, boxShadow: "0 12px 34px rgba(0,0,0,0.5)", padding: 5,
+              }}>
+                {menuItem("Practice", onPractice)}
+                {menuItem("Save to your space", onSave || (() => {}))}
+                {mat.shareToken ? menuItem("Share", (m) => onShare?.(m)) : null}
+              </div>
+            </>
+          )}
+        </span>
       </div>
     </div>
   );
@@ -241,6 +282,7 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [aiUsage, setAiUsage] = useState(null);
   const [quizResults, setQuizResults] = useState({});
   const [quizStats, setQuizStats] = useState({ answered: 0, correct: 0 });
@@ -660,6 +702,28 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
     } catch {}
     send(`Quiz me on "${mat.title}" — one mcq question at a time. Read the actual document first with read_document so the questions come from its real content, not generic knowledge.`);
   }, [send, practiceMaterial]);
+  // Save to your space — the resource bookmark endpoint. Upsert semantics:
+  // re-saving is a no-op, never a duplicate. The uploader earns XP for it.
+  const saveMaterial = useCallback(async (mat) => {
+    haptics.light();
+    try {
+      const authData = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}");
+      const res = await fetch(`${API_BASE}/resources/${mat.id}/bookmark`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(authData.authToken ? { Authorization: `Bearer ${authData.authToken}` } : {}),
+        },
+        credentials: "include",
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) throw new Error("save failed");
+      setNotice(`Saved "${mat.title?.slice(0, 40) || "material"}" to your space`);
+      setTimeout(() => setNotice(null), 3200);
+    } catch {
+      setError("Couldn't save that — try again in a moment.");
+    }
+  }, []);
 
   const stopStream = () => abortRef.current?.abort();
 
@@ -1879,13 +1943,28 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
             ) : (
               <>
             {prefsOpen && (
+              <>
+              <div
+                style={{ position: "absolute", inset: 0, zIndex: 31 }}
+                onClick={() => setPrefsOpen(false)}
+                aria-hidden="true"
+              />
               <div style={{
                 position: "absolute", top: fullscreen ? 104 : 58, left: 12, right: 12, zIndex: 32,
                 background: "var(--app-surface)", border: "1px solid var(--app-line-strong)", borderRadius: 14,
                 boxShadow: "0 14px 40px rgba(0,0,0,0.5)", padding: "13px 16px 14px", fontSize: 12,
                 color: "var(--app-text)", maxHeight: "62%", overflowY: "auto", animation: "gs-fade 0.15s ease",
               }}>
-                <div style={{ fontWeight: 800, marginBottom: 6 }}>How should I teach?</div>
+                <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
+                  <span style={{ fontWeight: 800, flex: 1 }}>How should I teach?</span>
+                  <button
+                    onClick={() => setPrefsOpen(false)}
+                    aria-label="Close preferences"
+                    style={{ background: "none", border: "none", color: "var(--app-dim)", cursor: "pointer", padding: 2, display: "inline-flex", fontFamily: "inherit" }}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
                 <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
                   {[["auto", "Auto"], ["tutor", "Teach me"], ["quick", "Quick answers"]].map(([id, label]) => (
                     <button key={id} onClick={() => updatePref({ tutorMode: id })}
@@ -1936,6 +2015,7 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
                   </button>
                 )}
               </div>
+              </>
             )}
             <div style={{
               position: "relative", flex: 1, display: "flex", flexDirection: "column", minHeight: 0,
@@ -2113,7 +2193,7 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
                       {msg.materials?.length > 0 && (
                         <div className="gs-mat-list">
                           {msg.materials.map((mat) => (
-                            <MaterialCard key={mat.id} mat={mat} onOpen={openMaterial} onQuiz={quizMaterial} onPractice={practiceMaterial} onShare={shareMaterial} />
+                            <MaterialCard key={mat.id} mat={mat} onOpen={openMaterial} onQuiz={quizMaterial} onPractice={practiceMaterial} onShare={shareMaterial} onSave={saveMaterial} />
                           ))}
                         </div>
                       )}
@@ -2278,6 +2358,18 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
               </div>
             )}
 
+            {notice && (
+              <div style={{
+                position: "absolute", bottom: 76, left: "50%", transform: "translateX(-50%)",
+                zIndex: 35, padding: "9px 16px", borderRadius: 999, whiteSpace: "nowrap",
+                background: "var(--app-surface)", border: "1px solid rgba(61,214,140,0.5)",
+                boxShadow: "0 10px 30px rgba(0,0,0,0.45)", fontSize: 12.5, fontWeight: 600,
+                color: "var(--app-text)", animation: "gs-fade-in-up 0.2s ease", maxWidth: "92%",
+                overflow: "hidden", textOverflow: "ellipsis",
+              }}>
+                ✓ {notice}
+              </div>
+            )}
             <div style={{ ...s.inputRow, ...(fullscreen ? { width: "100%", maxWidth: 740, marginLeft: "auto", marginRight: "auto", boxSizing: "border-box", borderTop: "none", paddingTop: 4 } : {}) }}>
               <button
                 className={`gs-attach${attachMenu ? " gs-attachmenu-open" : ""}`}
