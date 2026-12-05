@@ -11,6 +11,7 @@ import GuidedStudy from "../GuidedStudy.jsx";
 import { extractFileText } from "../../lib/extractFileText.js";
 import { downscaleImage, readFileAsDataUrl } from "../../lib/imageUtils.js";
 import { haptics } from "../../lib/haptics.js";
+import { authFetch } from "../../lib/authToken.js";
 import { History, Plus, X, Maximize2, Minimize2, MoreVertical, Brain } from "lucide-react";
 import { API_BASE, FREE_TIER_LIMITS } from "../../lib/constants.js";
 import { QUIZ_NEXT_CHIPS } from "../pdf-reader/chatPrompts.js";
@@ -286,6 +287,7 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
   const [savePickerMat, setSavePickerMat] = useState(null);
   const [saveFolders, setSaveFolders] = useState(null);
   const [saveBusy, setSaveBusy] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
   const [aiUsage, setAiUsage] = useState(null);
   const [quizResults, setQuizResults] = useState({});
   const [quizStats, setQuizStats] = useState({ answered: 0, correct: 0 });
@@ -694,11 +696,7 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
   const quizMaterial = useCallback(async (mat) => {
     haptics.selection();
     try {
-      const authData = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}");
-      const res = await fetch(`${API_BASE}/resources/deck/${mat.id}`, {
-        headers: authData.authToken ? { Authorization: `Bearer ${authData.authToken}` } : {},
-        credentials: "include",
-      });
+      const res = await authFetch(`${API_BASE}/api/resources/deck/${mat.id}`);
       const d = await res.json().catch(() => ({}));
       const count = (Array.isArray(d?.mcqData) ? d.mcqData.length : 0) + (Array.isArray(d?.generated?.mcqData) ? d.generated.mcqData.length : 0);
       if (count > 0) { practiceMaterial(mat); return; }
@@ -714,11 +712,7 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
     if (saveFolders != null) return;
     (async () => {
       try {
-        const authData = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}");
-        const res = await fetch(`${API_BASE}/folders`, {
-          headers: authData.authToken ? { Authorization: `Bearer ${authData.authToken}` } : {},
-          credentials: "include",
-        });
+        const res = await authFetch(`${API_BASE}/api/folders`);
         const d = await res.json().catch(() => ({}));
         setSaveFolders(Array.isArray(d?.own) ? d.own : []);
       } catch {
@@ -732,14 +726,8 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
     if (!mat || saveBusy) return;
     setSaveBusy(true);
     try {
-      const authData = JSON.parse(localStorage.getItem("scholars-circle-auth") || "{}");
-      const res = await fetch(`${API_BASE}/resources/${mat.id}/bookmark`, {
+      const res = await authFetch(`${API_BASE}/api/resources/${mat.id}/bookmark`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(authData.authToken ? { Authorization: `Bearer ${authData.authToken}` } : {}),
-        },
-        credentials: "include",
         body: JSON.stringify(folder ? { folderId: folder.id } : {}),
       });
       if (!res.ok) throw new Error("save failed");
@@ -754,6 +742,39 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
       setSaveBusy(false);
     }
   }, [savePickerMat, saveBusy]);
+
+  // Create a folder inline and save straight into it — loose materials are
+  // unorganizable in the space, so saving always lands inside a folder.
+  const createFolderAndSave = useCallback(async () => {
+    const name = newFolderName.trim();
+    if (!name || saveBusy) return;
+    setSaveBusy(true);
+    try {
+      const res = await authFetch(`${API_BASE}/api/folders`, {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "create failed");
+      const folder = d.folder || d;
+      if (!folder?.id) throw new Error("create failed");
+      setSaveFolders((prev) => (Array.isArray(prev) ? [folder, ...prev] : [folder]));
+      setNewFolderName("");
+      // Save into the fresh folder — same bookmark call as confirmSave.
+      const saveRes = await authFetch(`${API_BASE}/api/resources/${savePickerMat.id}/bookmark`, {
+        method: "POST",
+        body: JSON.stringify({ folderId: folder.id }),
+      });
+      if (!saveRes.ok) throw new Error("save failed");
+      setNotice(`Saved to ${folder.name}`);
+      setTimeout(() => setNotice(null), 3200);
+      setSavePickerMat(null);
+    } catch (err) {
+      setError(err.message?.includes("exist") ? err.message : "Couldn't create that folder — try again.");
+    } finally {
+      setSaveBusy(false);
+    }
+  }, [newFolderName, saveBusy, savePickerMat]);
 
   const stopStream = () => abortRef.current?.abort();
 
@@ -2417,23 +2438,37 @@ export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig
                   <div style={{ fontSize: 11, color: "var(--app-dim)", marginBottom: 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {savePickerMat.title}
                   </div>
-                  <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 5 }}>
-                    <button
-                      disabled={saveBusy}
-                      onClick={() => confirmSave(null)}
+                  <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+                    <input
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); createFolderAndSave(); } }}
+                      placeholder="New folder name…"
+                      aria-label="New folder name"
                       style={{
-                        display: "flex", alignItems: "center", gap: 9, width: "100%", textAlign: "left",
-                        background: "rgba(245,166,35,0.07)", border: "1px solid rgba(245,166,35,0.35)",
-                        cursor: "pointer", fontFamily: "inherit", padding: "10px 12px", borderRadius: 11,
-                        fontSize: 12.5, fontWeight: 700, color: "var(--app-accent)",
+                        flex: 1, minWidth: 0, border: "1px solid var(--app-line-strong)", borderRadius: 10,
+                        background: "var(--app-card)", color: "var(--app-text)", fontSize: 12.5,
+                        padding: "9px 11px", fontFamily: "inherit", outline: "none",
+                      }}
+                    />
+                    <button
+                      disabled={saveBusy || !newFolderName.trim()}
+                      onClick={createFolderAndSave}
+                      style={{
+                        border: "none", borderRadius: 10, cursor: "pointer", fontFamily: "inherit",
+                        padding: "9px 13px", fontSize: 12, fontWeight: 800, flexShrink: 0,
+                        background: "var(--app-accent)", color: "#1a1207",
+                        opacity: saveBusy || !newFolderName.trim() ? 0.45 : 1,
                       }}
                     >
-                      <span style={{ flex: 1 }}>No folder — just save it</span>
+                      Create &amp; save
                     </button>
+                  </div>
+                  <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 5 }}>
                     {saveFolders == null ? (
                       <div style={{ fontSize: 11.5, color: "var(--app-dim)", padding: "6px 2px" }}>Loading your folders…</div>
                     ) : saveFolders.length === 0 ? (
-                      <div style={{ fontSize: 11.5, color: "var(--app-dim)", padding: "6px 2px" }}>You have no folders yet — save it loose, then organize from your space.</div>
+                      <div style={{ fontSize: 11.5, color: "var(--app-dim)", padding: "6px 2px" }}>No folders yet — create one above and the material lands inside it.</div>
                     ) : saveFolders.map((f) => (
                       <button
                         key={f.id}
