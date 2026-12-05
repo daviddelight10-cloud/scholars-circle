@@ -1264,7 +1264,7 @@ ${isCorrect
 
               >
 
-                {aiLoading ? "🤖 Thinking..." : "💡 Ask AI to explain"}
+                {aiLoading ? "🤖 Thinking..." : "💡 Ask Scholar to explain"}
 
               </button>
 

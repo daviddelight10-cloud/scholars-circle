@@ -29,7 +29,7 @@ export default function ReferScreen({ token, onBack }) {
   function shareCode() {
     const code = referral?.code || "";
     const msg = encodeURIComponent(
-      `🎓 Join me on ScholarsCircle — practice questions, AI Tutor & streaks!\n\nUse my code ${code} and you'll get 3 FREE days of Premium 🎁\n\n${window.location.origin}`
+      `🎓 Join me on ScholarsCircle — practice questions, Scholar & streaks!\n\nUse my code ${code} and you'll get 3 FREE days of Premium 🎁\n\n${window.location.origin}`
     );
     window.open(`https://wa.me/?text=${msg}`, "_blank");
   }

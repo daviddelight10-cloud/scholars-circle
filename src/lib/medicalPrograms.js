@@ -426,7 +426,7 @@ export const MEDICAL_TAB_LABELS = {
   today: "🏠 Home",
   practice: "📚 Q-Bank",
   "clinical-cases": "🩺 Clinical Cases",
-  aitutor: "🤖 AI Tutor",
+  aitutor: "🤖 Scholar",
   "drug-ref": "💊 Drug Reference",
   "lab-values": "🧪 Lab Values",
   analytics: "📊 Progress",

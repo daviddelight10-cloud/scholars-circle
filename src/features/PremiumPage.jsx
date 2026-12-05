@@ -139,7 +139,7 @@ export default function PremiumPage({ user, token, isActivated, onActivated, onN
             <b style={{ fontFamily: "'Courier New', monospace", letterSpacing: 2 }}>{activationKey || "N/A"}</b>
           </div>
           <div className="st-lockgrid">
-            <div className="st-litem">🤖 AI Tutor — locked</div>
+            <div className="st-litem">🤖 Scholar — locked</div>
             <div className="st-litem">⚡ Live host tools — locked</div>
             <div className="st-litem">🏅 Ranked battles — locked</div>
             <div className="st-litem">📊 Analytics — locked</div>
@@ -266,7 +266,7 @@ export default function PremiumPage({ user, token, isActivated, onActivated, onN
           <div className="st-bitem"><span className="st-tick">✓</span>All explanations & insights</div>
           <div className="st-bitem"><span className="st-tick">✓</span>⭐ Gold badge on leaderboards</div>
           <div className="st-bitem"><span className="st-tick">✓</span>Unlimited practice questions</div>
-          <div className="st-bitem"><span className="st-tick">✓</span>AI Tutor access</div>
+          <div className="st-bitem"><span className="st-tick">✓</span>Scholar access</div>
           <div className="st-bitem"><span className="st-tick">✓</span>Detailed analytics & insights</div>
           <div className="st-bitem"><span className="st-tick">✓</span>Offline access</div>
           <div className="st-bitem"><span className="st-tick">✓</span>Priority support</div>

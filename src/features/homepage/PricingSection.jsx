@@ -5,7 +5,7 @@ import { PLANS, naira } from '../../lib/plans.js';
 const FREE_FEATURES = [
   '2 days of full Premium access',
   'Then free forever — no card',
-  '5 AI Tutor chats a day',
+  '5 Scholar chats a day',
   'Practice questions with streaks & XP',
   'Join any live quiz or challenge — always free',
   'Host live rooms for up to 8 friends',
@@ -22,7 +22,7 @@ const PREMIUM_FEATURES = [
   'All explanations & result insights',
   'Challenge question stats for creators',
   '⭐ Gold badge on leaderboards',
-  'Unlimited AI Tutor & Circle to Ask',
+  'Unlimited Scholar & Circle to Ask',
   'Exam simulator with topic breakdown',
   'Smart review — resurfaces what you\'ll forget',
   'Voice Tutor — learn hands-free',

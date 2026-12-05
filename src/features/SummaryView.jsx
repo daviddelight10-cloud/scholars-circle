@@ -51,7 +51,7 @@ function getScrollParent(el) {
  * Full-screen, ChatGPT-style reading surface for AI-generated summaries.
  * Markdown renders directly on the page background in a centered column —
  * no card, no chrome. Extras: section rail (desktop), reading progress +
- * resume memory, blur-to-recall mode, Practice shortcut, embedded Ask AI.
+ * resume memory, blur-to-recall mode, Practice shortcut, embedded Ask Scholar.
  */
 export default function SummaryView({ resource, onBack, onOpenResource }) {
   const [recall, setRecall] = useState(false);
@@ -154,7 +154,7 @@ export default function SummaryView({ resource, onBack, onOpenResource }) {
   // inside the tap (mobile browsers drop non-gesture-chained utterances).
   useEffect(() => { if (speechSupported()) pickVoice(); }, []);
 
-  // ── Ask AI chat ──
+  // ── Ask Scholar chat ──
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMsgs, setChatMsgs] = useState([]);
   const [chatInput, setChatInput] = useState("");
@@ -315,10 +315,10 @@ export default function SummaryView({ resource, onBack, onOpenResource }) {
 
           <button
             onClick={() => setChatOpen((o) => !o)}
-            title="Ask AI about this summary"
+            title="Ask Scholar about this summary"
             style={pill(chatOpen)}
           >
-            ✦ Ask AI
+            ✦ Ask Scholar
           </button>
 
           <button
@@ -450,7 +450,7 @@ export default function SummaryView({ resource, onBack, onOpenResource }) {
         </button>
       )}
 
-      {/* Ask AI — floating panel */}
+      {/* Ask Scholar — floating panel */}
       {chatOpen && (
         <div style={{
           position: "fixed", top: 0, right: 0, bottom: 0, width: "min(380px, 100vw)",

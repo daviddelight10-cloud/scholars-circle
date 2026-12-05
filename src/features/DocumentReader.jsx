@@ -776,7 +776,7 @@ export default function DocumentReader({ fileUrl, title, contentType, resourceId
           <div style={{ width: "380px", flexShrink: 0, borderLeft: `0.5px solid ${t.border}`, background: t.toolbar, display: "flex", flexDirection: "column", overflow: "hidden" }}>
             {/* Mode tabs */}
             <div style={{ display: "flex", gap: "4px", padding: "10px", borderBottom: `0.5px solid ${t.border}` }}>
-              {[["summary", "📝 Summary"], ["mcq", "❓ MCQs"], ["chat", "💬 Ask AI"]].map(([key, label]) => (
+              {[["summary", "📝 Summary"], ["mcq", "❓ MCQs"], ["chat", "💬 Ask Scholar"]].map(([key, label]) => (
                 <button key={key} onClick={() => { setStudyMode(key); setStudyResult(""); setParsedMcqs([]); setStudyError(""); setPracticeMode(false); setHistoryView(null); setStudyStep("setup"); }}
                   style={{
                     flex: 1, padding: "8px", borderRadius: "8px", fontSize: "12px", fontWeight: 600, cursor: "pointer",

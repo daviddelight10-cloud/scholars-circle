@@ -115,7 +115,7 @@ export default function SettingsPage({
             <span className="st-pcsub">
               {isActivated
                 ? "You have full access — thanks for supporting ScholarsCircle 💛"
-                : "Unlimited practice, AI Tutor, analytics & more"}
+                : "Unlimited practice, Scholar, analytics & more"}
             </span>
             {isActivated && expiry && (
               <span className="st-pcmeta">

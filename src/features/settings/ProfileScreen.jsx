@@ -396,13 +396,13 @@ export default function ProfileScreen({
           <section className="st-card" style={{ padding: 14 }}>
             <label className="st-fl" style={{ marginTop: 0 }}>Discipline <em>*</em></label>
             <span style={{ fontSize: 11, color: "var(--st-muted)", display: "block", margin: "-2px 0 7px" }}>
-              Personalizes your AI Tutor & content
+              Personalizes your Scholar & content
             </span>
             <button type="button" className="st-selfd st-press" onClick={() => setSheet("disc")}>
               <span className="st-sf-ic">{disc?.icon || "🩺"}</span>
               <span className="st-sf-body">
                 <b>{disc?.label || "Select discipline"}</b>
-                <small>{disc ? disc.examples.slice(0, 2).join(", ") : "Personalizes your AI Tutor"}</small>
+                <small>{disc ? disc.examples.slice(0, 2).join(", ") : "Personalizes your Scholar"}</small>
               </span>
               <span className="st-sf-ch">▾</span>
             </button>
@@ -506,7 +506,7 @@ export default function ProfileScreen({
         open={sheet === "disc"}
         onClose={() => setSheet(null)}
         title="Select Discipline"
-        subtitle="Personalizes your AI Tutor & content"
+        subtitle="Personalizes your Scholar & content"
         items={discPickerItems}
         selected={draft.discipline}
         searchable

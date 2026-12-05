@@ -172,8 +172,8 @@ export default function MoreSheet({ tab, onNavigate, onClose, isFaculty, isTeach
         <section className="mm-group">
           <div className="mm-label">Tools</div>
           <div className="mm-list">
-            <button className={`mm-row${tab === "aitutor" ? " active" : ""}`} type="button" onClick={() => go("aitutor")}>
-              <Bot size={20} /><span>AI Tutor</span><ChevronRight className="mm-chev" size={16} />
+            <button className="mm-row" type="button" onClick={() => { close(); window.dispatchEvent(new CustomEvent("sc-open-scholar", { detail: { fullscreen: true } })); }}>
+              <Bot size={20} /><span>Scholar</span><ChevronRight className="mm-chev" size={16} />
             </button>
             <button className={`mm-row${tab === "timetable" ? " active" : ""}`} type="button" onClick={() => go("timetable")}>
               <CalendarDays size={20} /><span>Schedule</span><ChevronRight className="mm-chev" size={16} />

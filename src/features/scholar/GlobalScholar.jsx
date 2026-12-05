@@ -7,13 +7,15 @@ import { parseMcqSegments } from "../../lib/mcqBlocks.js";
 import { callAIMultimodalStream } from "../../lib/aiClient.js";
 import { scholarChat, getScholarMemory, setScholarStyle, forgetScholarMemory, sendScholarFeedback, getOfflinePack, listConversations, createConversation, loadConversation, saveConversation, deleteConversation } from "../../lib/scholarApi.js";
 import OfflinePractice from "./OfflinePractice.jsx";
+import GuidedStudy from "../GuidedStudy.jsx";
 import { extractFileText } from "../../lib/extractFileText.js";
 import { downscaleImage, readFileAsDataUrl } from "../../lib/imageUtils.js";
 import { haptics } from "../../lib/haptics.js";
-import { API_BASE } from "../../lib/constants.js";
+import { API_BASE, FREE_TIER_LIMITS } from "../../lib/constants.js";
 import { QUIZ_NEXT_CHIPS } from "../pdf-reader/chatPrompts.js";
 import { SCHOLAR_SYSTEM } from "./scholarPrompt.js";
 import { useReviewPlan, examKeyOf, daysUntil, readiness } from "../../hooks/useReviewPlan.js";
+import { freeTierPhase, canUse, consume } from "../../lib/freeTier.js";
 
 const MAX_HISTORY = 10;
 const SEEN_KEY = "sc_scholar_seen";
@@ -40,7 +42,7 @@ const MOODS = [
   ["pumped", "⚡ Pumped", "Beast mode — let's go 🔥", "excited"],
 ];
 
-// Questions phrased as "teach/study/learn me X" want the full AI Tutor, not a
+// Questions phrased as "teach/study/learn me X" want the full Scholar, not a
 // chat bubble — routed there with the topic prefilled. Conservative on
 // purpose: plain "explain X" stays in chat.
 const TUTOR_INTENT = /\b(teach me|tutor me|full lesson|lesson on|study\b|learn\b|roadmap|walk me through|i want to (learn|study)|help me (learn|study)|course on|tutorial on)\b/i;
@@ -220,13 +222,18 @@ function detectEmotion(text) {
 /**
  * The app's global Scholar — a floating orb on the Home screen that opens a
  * chat sheet. Proactive welcome cards come from live FSRS folders + exam
- * dates; "teach/study/learn me X" questions route to the full AI Tutor with
+ * dates; "teach/study/learn me X" questions route to the full Scholar with
  * the topic prefilled.
  *
  * Other surfaces can open it via `window.dispatchEvent(new CustomEvent("sc-open-scholar"))`.
  */
-export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "dark" }) {
+export default function GlobalScholar({ hidden = false, theme = "dark", aiConfig = null }) {
   const [open, setOpen] = useState(false);
+  // Fullscreen = the orb IS the Scholar surface (what used to be the separate
+  // Scholar tab). orbMode chat|study swaps the thread for GuidedStudy.
+  const [fullscreen, setFullscreen] = useState(false);
+  const [orbMode, setOrbMode] = useState("chat");
+  const [studyConfig, setStudyConfig] = useState({ topic: "", mode: "input", attachment: null, context: null, key: 0 });
   const [messages, setMessages] = useState([]);
   const messagesRef = useRef([]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
@@ -253,6 +260,9 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
   const [histOpen, setHistOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const convSwitchRef = useRef(false);
+  // One guidedStudy consumption per orb session for manual study-mode entries
+  // (event-driven entries already consumed at the source).
+  const studyConsumeRef = useRef(false);
   // Offline pack — flashcards + past questions stored on the phone.
   const [offlinePack, setOfflinePack] = useState(() => { try { return JSON.parse(localStorage.getItem("sc_orb_offline_pack") || "null"); } catch { return null; } });
   const [offlineOpen, setOfflineOpen] = useState(false);
@@ -602,7 +612,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     }
   }, [loading, messages, studyCtx, attach, streamAnswer, scrollBottom, moodToday, tutorMode, dataSaver, offlinePack]);
 
-  // Typed input only — a "teach me X" question wants the full AI Tutor with
+  // Typed input only — a "teach me X" question wants the full Scholar with
   // the topic prefilled, not a chat bubble. Card/chip prompts skip this.
   const handleSubmit = useCallback((text) => {
     const trimmed = (text || "").trim();
@@ -610,7 +620,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     // No intent hijacks — every message goes to the agent. The orb teaches,
     // quizzes and reads documents in-chat; routing out was the pre-agentic crutch.
     send(trimmed);
-  }, [loading, attach, onOpenAITutor, send]);
+  }, [loading, attach, send]);
 
 
   // Card actions — material cards surfaced by the agent's tools.
@@ -985,6 +995,11 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     return () => clearTimeout(t);
   }, [messages, loading, convId]);
 
+  // Closing the sheet resets fullscreen — otherwise fullscreen would defeat the
+  // home-only hidden rule and the FAB would leak onto every tab. orbMode stays
+  // sticky: reopening lands back in study mode if that's where you were.
+  useEffect(() => { if (!open) setFullscreen(false); }, [open]);
+
   const openSheet = useCallback(() => {
     setOpen(true);
     setConfirmClear(false);
@@ -1004,9 +1019,38 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     }
   }, []);
 
-  // Other surfaces (and future AI entry points) can summon Scholar globally.
+  // Other surfaces summon Scholar globally. detail can carry:
+  //   { fullscreen, mode: "chat"|"study", topic, studyMode, attachment, context }
+  // — the nav Scholar tab opens { fullscreen: true }; study entry points open
+  // { fullscreen: true, mode: "study", topic, … }.
   useEffect(() => {
-    const onOpen = () => openSheet();
+    const onOpen = (e) => {
+      const d = e.detail || {};
+      openSheet();
+      if (d.fullscreen) setFullscreen(true);
+      if (d.mode === "study") {
+        setOrbMode("study");
+        setStudyConfig((prev) => ({
+          topic: d.topic || "",
+          mode: d.studyMode || (d.topic ? "auto-roadmap" : "input"),
+          attachment: d.attachment || null,
+          context: d.context || null,
+          key: prev.key + 1,
+        }));
+      } else if (d.mode === "chat") {
+        setOrbMode("chat");
+      }
+      if (d.topic && !d.mode) {
+        // "Teach me X" style entries — straight into a study roadmap.
+        setOrbMode("study");
+        setStudyConfig((prev) => ({ topic: d.topic, mode: "auto-roadmap", attachment: null, context: null, key: prev.key + 1 }));
+      }
+      if (d.prefill) {
+        setOrbMode("chat");
+        setInput(d.prefill);
+        setTimeout(() => inputRef.current?.focus(), 120);
+      }
+    };
     window.addEventListener("sc-open-scholar", onOpen);
     return () => window.removeEventListener("sc-open-scholar", onOpen);
   }, [openSheet]);
@@ -1198,7 +1242,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     // No "learn deeply" escape chip — the answer stands on its own, with the
     // model's in-chat next step as the only follow-up.
     return [];
-  }, [lastIsQuiz, messages, onOpenAITutor, wrongStreak]);
+  }, [lastIsQuiz, wrongStreak]);
   const showChips = messages.length > 0 && !loading && !messages[messages.length - 1]?.streaming;
 
   // The orb's conversational state machine. One-shot reactions (nod,
@@ -1432,7 +1476,9 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
     },
   }), [isMobile, fabTop]);
 
-  if (hidden) return null;
+  // Fullscreen overrides the home-only hidden rule — the Scholar nav entry can
+  // summon the orb over any tab, and it must cover whatever is beneath.
+  if (hidden && !fullscreen) return null;
 
   return createPortal(
     <>
@@ -1576,18 +1622,23 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
 
       {open && (
         <>
-          <div style={s.backdrop} onClick={() => setOpen(false)} />
+          {!fullscreen && <div style={s.backdrop} onClick={() => setOpen(false)} />}
           <div
             style={{
               ...s.panel,
-              ...(panelDy
+              ...(fullscreen ? {
+                top: 0, left: 0, right: 0, bottom: 0, width: "100%", height: "100dvh",
+                maxWidth: "none", borderRadius: 0, border: "none", zIndex: 9995,
+                animation: "none", paddingBottom: "env(safe-area-inset-bottom)",
+              } : {}),
+              ...(panelDy && !fullscreen
                 ? { transform: `translateY(${panelDy}px)`, transition: "none" }
                 : { transition: "transform .22s cubic-bezier(0.32,0.72,0.24,1)" }),
             }}
             role="dialog" aria-label="Scholar chat"
           >
             {offlineOpen && offlinePack && <OfflinePractice pack={offlinePack} onClose={() => setOfflineOpen(false)} />}
-            {isMobile && (
+            {isMobile && !fullscreen && (
               <div
                 style={s.grabStrip}
                 onPointerDown={(e) => {
@@ -1624,7 +1675,42 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                   {loading ? (messages[messages.length - 1]?.streaming ? "Writing…" : (toolStatus || "Thinking…")) : "Ask me anything — or ask what's in your space"}
                 </span>
               </span>
-              <span style={{ display: "flex", alignItems: "center", gap: 4, marginLeft: "auto" }}>
+              {fullscreen && (
+                <span style={{
+                  display: "flex", marginLeft: "auto", borderRadius: 999, overflow: "hidden",
+                  border: "1px solid var(--app-line-strong)", flexShrink: 0,
+                }}>
+                  {[["chat", "Chat"], ["study", "Study"]].map(([m, label]) => (
+                    <button
+                      key={m}
+                      onClick={() => {
+                        haptics.selection();
+                        // Same free-tier gate the old study entries enforced —
+                        // the in-orb toggle is not a bypass.
+                        if (m === "study" && orbMode !== "study" && freeTierPhase() === "free" && !studyConsumeRef.current) {
+                          if (!canUse("guidedStudy")) {
+                            setError(`Guided Study is limited to ${FREE_TIER_LIMITS.guidedStudiesTotal} sessions on the free plan — upgrade for unlimited.`);
+                            window.dispatchEvent(new CustomEvent("sc-open-premium"));
+                            return;
+                          }
+                          consume("guidedStudy");
+                          studyConsumeRef.current = true;
+                        }
+                        setOrbMode(m);
+                      }}
+                      style={{
+                        border: "none", cursor: "pointer", fontFamily: "inherit",
+                        padding: "5px 13px", fontSize: 11.5, fontWeight: 700,
+                        background: orbMode === m ? "var(--app-accent)" : "transparent",
+                        color: orbMode === m ? "#1a1207" : "var(--app-dim)",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </span>
+              )}
+              <span style={{ display: "flex", alignItems: "center", gap: 4, marginLeft: fullscreen ? 4 : "auto" }}>
                 {aiUsage && !aiUsage.isActivated && (
                   <button
                     style={{
@@ -1647,6 +1733,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                     🧠 {quizStats.correct}/{quizStats.answered}
                   </span>
                 )}
+                {orbMode === "chat" && (
                 <button
                   className="gs-icobtn"
                   style={{
@@ -1659,20 +1746,20 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                 >
                   🧠
                 </button>
-                {onOpenAITutor && (
-                  <button
-                    className="gs-icobtn"
-                    style={{
-                      background: "none", border: "none", color: "var(--app-dim)",
-                      fontSize: 15, cursor: "pointer", padding: "4px 7px", fontFamily: "inherit",
-                    }}
-                    onClick={() => { setOpen(false); onOpenAITutor(""); }}
-                    aria-label="Open full AI Tutor"
-                    title="Open full AI Tutor"
-                  >
-                    ⤢
-                  </button>
                 )}
+                <button
+                  className="gs-icobtn"
+                  style={{
+                    background: "none", border: "none", color: fullscreen ? "var(--app-accent)" : "var(--app-dim)",
+                    fontSize: 15, cursor: "pointer", padding: "4px 7px", fontFamily: "inherit",
+                  }}
+                  onClick={() => { haptics.selection(); setFullscreen((v) => !v); }}
+                  aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
+                  title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
+                >
+                  {fullscreen ? "⤡" : "⤢"}
+                </button>
+                {orbMode === "chat" && (
                 <button
                   className="gs-icobtn"
                   style={{
@@ -1685,6 +1772,8 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                 >
                   🕘
                 </button>
+                )}
+                {orbMode === "chat" && (
                 <button
                   className="gs-icobtn"
                   style={{
@@ -1697,6 +1786,7 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                 >
                   {confirmClear ? "Clear?" : "＋"}
                 </button>
+                )}
                 <button
                   className="gs-icobtn"
                   style={{
@@ -1711,12 +1801,31 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
               </span>
             </div>
 
-            {!online && (
+            {!online && orbMode === "chat" && (
               <div style={{ padding: "8px 16px", fontSize: 12, background: "rgba(245,166,35,0.1)", borderBottom: "1px solid rgba(245,166,35,0.35)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                 <span style={{ flex: 1 }}>You're offline.{offlinePack ? " Your saved pack still works." : ""}</span>
                 {offlinePack && <button style={{ ...s.msgActionBtn, color: "var(--app-accent)", borderColor: "var(--app-accent)" }} onClick={() => setOfflineOpen(true)}>Practice offline</button>}
               </div>
             )}
+            {orbMode === "study" ? (
+              <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
+                <GuidedStudy
+                  key={studyConfig.key}
+                  aiConfig={aiConfig}
+                  initialTopic={studyConfig.topic}
+                  startMode={studyConfig.mode}
+                  initialAttachment={studyConfig.attachment}
+                  studyContext={studyConfig.context}
+                  onExit={() => setOrbMode("chat")}
+                  onAskTutor={(question) => { setOrbMode("chat"); setTimeout(() => send(question), 60); }}
+                  onViewSource={(token, page) => {
+                    try { sessionStorage.setItem("sc_reader_intro", "course"); } catch {}
+                    window.dispatchEvent(new CustomEvent("sc-open-resource", { detail: { token, page } }));
+                  }}
+                />
+              </div>
+            ) : (
+              <>
             {prefsOpen && (
               <div style={{ padding: "11px 16px 12px", borderBottom: "1px solid var(--app-line-strong)", background: "var(--app-tint-low, rgba(255,255,255,0.03))", fontSize: 12, color: "var(--app-text)", flexShrink: 0, maxHeight: "46%", overflowY: "auto" }}>
                 <div style={{ fontWeight: 800, marginBottom: 6 }}>How should I teach?</div>
@@ -2191,6 +2300,8 @@ export default function GlobalScholar({ hidden = false, onOpenAITutor, theme = "
                     Snap your notes or a past question — add up to {MAX_PHOTOS} photos (or paste a screenshot) and Scholar reads them together.
                   </div>
                 </div>
+              </>
+            )}
               </>
             )}
 

@@ -190,7 +190,7 @@ function DocPracticeSheet({ match, variants, topic, onOpenResource, onStartStudy
         {variants?.mcq && btn("✎", "Practice questions", "Quiz made from this material", () => onOpenResource?.(variants.mcq.shareToken))}
         {variants?.summary && btn("📝", "Summary", "Read the AI summary", () => onOpenResource?.(variants.summary.shareToken))}
         {r.shareToken && btn("📄", "View material", "Open the original document", () => onOpenResource?.(r.shareToken))}
-        {onStartStudying && btn("⚡", "Practice this topic", "AI Tutor with topic context", () => onStartStudying(topic), true)}
+        {onStartStudying && btn("⚡", "Practice this topic", "Scholar with topic context", () => onStartStudying(topic), true)}
       </div>
     </div>
   );
@@ -299,7 +299,7 @@ export function TopicDetailPanel({ topic, topics, progress, matches, onOpenResou
               color: "var(--app-ink)", cursor: "pointer", fontFamily: FONTS.body,
             }}
           >
-            {hasAnyMaterial ? "Practice Materials →" : "Practice with AI Tutor →"}
+            {hasAnyMaterial ? "Practice Materials →" : "Practice with Scholar →"}
           </button>
         )}
         {!matches.length && onStartStudying && (
@@ -311,7 +311,7 @@ export function TopicDetailPanel({ topic, topics, progress, matches, onOpenResou
               color: "var(--app-ink)", cursor: "pointer", fontFamily: FONTS.body,
             }}
           >
-            Practice with AI Tutor →
+            Practice with Scholar →
           </button>
         )}
       </div>

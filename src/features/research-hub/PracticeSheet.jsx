@@ -673,7 +673,7 @@ export default function PracticeSheet({
               className="pm-feature"
               style={{ "--d": "70ms" }}
               onClick={askAi("lecture")}
-              aria-label="Smart Lecture — Page Tutor, Circle to Ask and Ask AI"
+              aria-label="Smart Lecture — Page Tutor, Circle to Ask and Ask Scholar"
             >
               <span className="pm-tile-icon"><IcoGradCap size={20} /></span>
               <span className="pm-feature-body">
@@ -682,7 +682,7 @@ export default function PracticeSheet({
                 <span className="pm-caps" aria-hidden="true">
                   <span>📄 Page Tutor</span>
                   <span>⭕ Circle to Ask</span>
-                  <span>💬 Ask AI</span>
+                  <span>💬 Ask Scholar</span>
                 </span>
               </span>
               <span className="pm-chev"><IcoChevron size={16} /></span>

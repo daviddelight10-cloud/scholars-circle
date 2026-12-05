@@ -102,7 +102,7 @@ export default function WelcomePaywall({
           <h4>Everything included with Premium</h4>
           <div className="wp-benefit-grid">
             <div className="wp-benefit-item"><span className="wp-tick">✓</span> Unlimited practice</div>
-            <div className="wp-benefit-item"><span className="wp-tick">✓</span> AI Tutor access</div>
+            <div className="wp-benefit-item"><span className="wp-tick">✓</span> Scholar access</div>
             <div className="wp-benefit-item"><span className="wp-tick">✓</span> All subjects & past papers</div>
             <div className="wp-benefit-item"><span className="wp-tick">✓</span> Spaced-repetition decks</div>
             <div className="wp-benefit-item"><span className="wp-tick">✓</span> Advanced analytics</div>

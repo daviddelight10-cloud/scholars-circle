@@ -62,7 +62,6 @@ import { initTheme, resolveAppearance, getAppearancePref, setAppearancePref } fr
 
 // Page components (lazy loaded for code splitting)
 const Home = lazyWithRetry(() => import("./pages/Home"));
-const AITutorPage = lazyWithRetry(() => import("./pages/AITutor"));
 const VoiceTutorPage = lazyWithRetry(() => import("./features/voice-tutor/VoiceTutor.jsx"));
 const GlobalScholar = lazyWithRetry(() => import("./features/scholar/GlobalScholar.jsx"));
 const Progress = lazyWithRetry(() => import("./pages/Progress"));
@@ -308,7 +307,6 @@ function App() {
   useEffect(() => {
     const preload = () => {
       import("./features/research-hub/ResearchHub").catch(() => {});
-      import("./pages/AITutor").catch(() => {});
       import("./pages/Progress").catch(() => {});
     };
     if ("requestIdleCallback" in window) {
@@ -664,12 +662,12 @@ function App() {
   }, []);
 
   // Material cards in the Scholar orb chat deep-link straight into the
-  // resource viewer — same overlay path the AI Tutor uses.
+  // resource viewer — same overlay path the Scholar uses.
   useEffect(() => {
     const consume = (e) => {
       const token = e?.detail?.token;
       if (!token) return;
-      setHomeViewerPage(null);
+      setHomeViewerPage(e?.detail?.page || null);
       setHomeViewerReturnTab(tab);
       setHomeViewerToken(token);
     };
@@ -701,7 +699,10 @@ function App() {
       }
       if (freeTierPhase() === "free") consume("guidedStudy");
       const { topic, mode, context, attachment } = e.detail || {};
-      setAiDefaultView("study"); setAiStudyTopic(topic || ""); setAiStudyMode(mode || "auto-roadmap"); setAiStudyAttachment(attachment || null); setAiStudyContext(context || null); setAiKey(k => k + 1); setTab("aitutor");
+      // Guided Study now lives inside the Scholar orb (fullscreen study mode).
+      window.dispatchEvent(new CustomEvent("sc-open-scholar", {
+        detail: { fullscreen: true, mode: "study", topic: topic || "", studyMode: mode || "auto-roadmap", attachment: attachment || null, context: context || null },
+      }));
     };
     window.addEventListener("sc-open-study", handleOpenStudy);
     return () => window.removeEventListener("sc-open-study", handleOpenStudy);
@@ -1130,17 +1131,6 @@ function App() {
 
   const [showTrialEnded, setShowTrialEnded] = useState(false);
 
-  const [aiDefaultView, setAiDefaultView] = useState("chat");
-
-  const [aiKey, setAiKey] = useState(0);
-
-  const [aiStudyTopic, setAiStudyTopic] = useState("");
-
-  const [aiStudyMode, setAiStudyMode] = useState("input");
-
-  const [aiStudyAttachment, setAiStudyAttachment] = useState(null);
-  const [aiStudyContext, setAiStudyContext] = useState(null);
-
   const [showFreeTierTour, setShowFreeTierTour] = useState(false);
 
   const [tourStep, setTourStep] = useState(0);
@@ -1154,7 +1144,7 @@ function App() {
 
 
 
-  // Lecturers get a simplified app: Space, AI Tutor, Feed, Profile, Settings
+  // Lecturers get a simplified app: Space, Scholar, Feed, Profile, Settings
 
   isLecturerRoleRef.current = isLecturerRole;
 
@@ -7899,7 +7889,7 @@ function App() {
               <li>Survival Streak practice (paced by hearts)</li>
               <li>{FREE_TIER_LIMITS.summariesTotal} AI Summaries & {FREE_TIER_LIMITS.mcqGensTotal} Practice Sets</li>
               <li>{FREE_TIER_LIMITS.guidedStudiesTotal} Guided Study sessions</li>
-              <li>{FREE_TIER_LIMITS.aiTutorDaily} AI Tutor messages daily</li>
+              <li>{FREE_TIER_LIMITS.aiTutorDaily} Scholar messages daily</li>
             </ul>
             <p style={{ fontSize: 13, lineHeight: 1.6, opacity: 0.85 }}>
               Upgrade to restore unlimited Exam Simulator, Voice Tutor, unlimited summaries and more.
@@ -7972,7 +7962,7 @@ function App() {
 
             <p style={{ fontSize: 14, lineHeight: 1.6, marginBottom: 20, opacity: 0.8 }}>
 
-              You have {FREE_TIER_LIMITS.trialDays} days of full access — Exam Simulator, AI Tutor, Voice Tutor, everything. After that you keep a free plan with daily limits.
+              You have {FREE_TIER_LIMITS.trialDays} days of full access — Exam Simulator, Scholar, Voice Tutor, everything. After that you keep a free plan with daily limits.
 
             </p>
 
@@ -7986,7 +7976,7 @@ function App() {
 
                 <li>Complete practice sessions to track progress</li>
 
-                <li>Use AI Tutor to explore smart learning</li>
+                <li>Use Scholar to explore smart learning</li>
 
                 <li>Check Settings to view your free-tier progress</li>
 
@@ -8066,17 +8056,17 @@ function App() {
         {isLecturerRole ? (
         <button
 
-          className={tab === "aitutor" ? "active" : ""}
+          className=""
 
-          onClick={() => { haptics.selection(); setTab("aitutor"); }}
+          onClick={() => { haptics.selection(); window.dispatchEvent(new CustomEvent("sc-open-scholar", { detail: { fullscreen: true } })); }}
 
-          title="AI Tutor"
+          title="Scholar"
 
         >
 
           <Bot size={20} className="nav-icon" />
 
-          <span className="nav-label">AI Tutor</span>
+          <span className="nav-label">Scholar</span>
 
         </button>
         ) : (
@@ -8236,7 +8226,7 @@ function App() {
 
               ["research-hub", "Space", Folder],
 
-              ["aitutor", "AI Tutor", Bot],
+              ["scholar-orb", "Scholar", Bot],
 
               ["insights", "Insights", BarChart3],
 
@@ -8254,7 +8244,7 @@ function App() {
 
                 className={`app-sidebar-item ${tab === id ? "active" : ""}`}
 
-                onClick={() => setTab(id)}
+                onClick={() => id === "scholar-orb" ? window.dispatchEvent(new CustomEvent("sc-open-scholar", { detail: { fullscreen: true } })) : setTab(id)}
 
               >
 
@@ -8292,7 +8282,7 @@ function App() {
 
                 className={`app-sidebar-item ${["today", "dashboard"].includes(tab) && id === "today" ? "active" : tab === id ? "active" : ""}`}
 
-                onClick={() => setTab(id)}
+                onClick={() => id === "scholar-orb" ? window.dispatchEvent(new CustomEvent("sc-open-scholar", { detail: { fullscreen: true } })) : setTab(id)}
 
               >
 
@@ -8312,7 +8302,7 @@ function App() {
 
             {[
 
-              ["aitutor", "AI Tutor", Bot],
+              ["scholar-orb", "Scholar", Bot],
 
             ].map(([id, label, Icon]) => (
 
@@ -8322,7 +8312,7 @@ function App() {
 
                 className={`app-sidebar-item ${tab === id ? "active" : ""}`}
 
-                onClick={() => setTab(id)}
+                onClick={() => id === "scholar-orb" ? window.dispatchEvent(new CustomEvent("sc-open-scholar", { detail: { fullscreen: true } })) : setTab(id)}
 
               >
 
@@ -8356,7 +8346,7 @@ function App() {
 
                 className={`app-sidebar-item ${tab === id ? "active" : ""}`}
 
-                onClick={() => setTab(id)}
+                onClick={() => id === "scholar-orb" ? window.dispatchEvent(new CustomEvent("sc-open-scholar", { detail: { fullscreen: true } })) : setTab(id)}
 
               >
 
@@ -8392,7 +8382,7 @@ function App() {
 
                 className={`app-sidebar-item ${tab === id ? "active" : ""}`}
 
-                onClick={() => setTab(id)}
+                onClick={() => id === "scholar-orb" ? window.dispatchEvent(new CustomEvent("sc-open-scholar", { detail: { fullscreen: true } })) : setTab(id)}
 
               >
 
@@ -8424,7 +8414,7 @@ function App() {
 
                 className={`app-sidebar-item ${tab === id ? "active" : ""}${id === "premium" ? " app-sidebar-premium" : ""}`}
 
-                onClick={() => setTab(id)}
+                onClick={() => id === "scholar-orb" ? window.dispatchEvent(new CustomEvent("sc-open-scholar", { detail: { fullscreen: true } })) : setTab(id)}
 
               >
 
@@ -8490,7 +8480,7 @@ function App() {
 
                   className={`app-sidebar-item ${tab === id ? "active" : ""}`}
 
-                  onClick={() => setTab(id)}
+                  onClick={() => id === "scholar-orb" ? window.dispatchEvent(new CustomEvent("sc-open-scholar", { detail: { fullscreen: true } })) : setTab(id)}
 
                 >
 
@@ -8569,9 +8559,9 @@ function App() {
 
           onOpenStats={() => { setProgressSubTab("stats"); setTab("analytics"); }}
 
-          onOpenAI={(topic) => { setAiDefaultView("chat"); setAiStudyTopic(topic || ""); setAiKey(k => k + 1); setTab("aitutor"); }}
+          onOpenAI={(topic) => { window.dispatchEvent(new CustomEvent("sc-open-scholar", { detail: { fullscreen: true, mode: "chat", prefill: topic || undefined } })); }}
 
-          onOpenLearn={() => { setAiDefaultView("chat"); setAiStudyTopic(""); setAiKey(k => k + 1); setTab("aitutor"); }}
+          onOpenLearn={() => { window.dispatchEvent(new CustomEvent("sc-open-scholar", { detail: { fullscreen: true, mode: "chat" } })); }}
 
           onOpenStudy={(topic, mode, attachment, context) => {
             if (freeTierPhase() === "free" && !canUse("guidedStudy")) {
@@ -8580,7 +8570,9 @@ function App() {
               return;
             }
             if (freeTierPhase() === "free") consume("guidedStudy");
-            setAiDefaultView("study"); setAiStudyTopic(topic || ""); setAiStudyMode(mode || "input"); setAiStudyAttachment(attachment || null); setAiStudyContext(context || null); setAiKey(k => k + 1); setTab("aitutor");
+            window.dispatchEvent(new CustomEvent("sc-open-scholar", {
+              detail: { fullscreen: true, mode: "study", topic: topic || "", studyMode: mode || "input", attachment: attachment || null, context: context || null },
+            }));
             if (mode === "auto-roadmap") {
               const outlineText = attachment?.content || "";
               generateSkeleton({ courseName: topic, outlineText, onProgress: () => {} })
@@ -9314,40 +9306,6 @@ function App() {
       )}
 
 
-      {tab === "aitutor" && (
-        <ErrorBoundary>
-                <Suspense fallback={<TabSkeleton variant="chat" />}>
-        <AITutorPage
-          loading={loadingOverlay}
-          aiKey={aiKey}
-          aiDefaultView={aiDefaultView}
-          aiStudyTopic={aiStudyTopic}
-          aiStudyMode={aiStudyMode}
-          aiStudyAttachment={aiStudyAttachment}
-          aiStudyContext={aiStudyContext}
-          aiConfig={aiConfig}
-          subjects={subjects}
-          onExit={() => setTab(homeTab)}
-          onStartExam={(session) => {
-            if (!session?.questions?.length) return;
-            if (!canUse("exam")) {
-              toast.error("Exam Simulator is a Premium feature — upgrade to unlock it.");
-              setShowPaymentModal(true);
-              return;
-            }
-            setActiveSession(session);
-          }}
-          onOpenResource={(shareToken, page) => {
-            if (!shareToken) return;
-            setHomeViewerPage(page || null);
-            setHomeViewerReturnTab("aitutor");
-            setHomeViewerToken(shareToken);
-          }}
-        />
-                </Suspense>
-        </ErrorBoundary>
-      )}
-
       {tab === "voice-tutor" && (
         <ErrorBoundary>
                 <Suspense fallback={<TabSkeleton />}>
@@ -9611,7 +9569,7 @@ function App() {
 
       {/* Global Scholar — floating AI orb on the Home screen only; hidden (not
           unmounted, so chats survive) under full-screen surfaces. "Teach me X"
-          questions route into the AI Tutor with the topic prefilled. */}
+          questions route into the Scholar with the topic prefilled. */}
       {auth.user && (
         <Suspense fallback={null}>
           <GlobalScholar
@@ -9620,8 +9578,8 @@ function App() {
               || homeViewerToken != null
               || ctxUI.hideMobileNav
             }
-            onOpenAITutor={(topic) => { setAiDefaultView(topic ? "study" : "chat"); setAiStudyTopic(topic || ""); setAiStudyMode(topic ? "auto-roadmap" : "input"); setAiStudyAttachment(null); setAiStudyContext(null); setAiKey(k => k + 1); setTab("aitutor"); }}
             theme={darkMode ? "dark" : "light"}
+            aiConfig={aiConfig}
           />
         </Suspense>
       )}

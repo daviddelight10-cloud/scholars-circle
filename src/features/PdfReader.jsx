@@ -172,7 +172,7 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
 
   // Tool mode: "none" | "highlight" | "erase" | "circle" | "pen" | "line" | "arrow"
   const [tool, setTool] = useState("none");
-  const [askNudge, setAskNudge] = useState(false); // intro "circle" — hint at the Ask AI tool instead of auto-arming it
+  const [askNudge, setAskNudge] = useState(false); // intro "circle" — hint at the Ask Scholar tool instead of auto-arming it
   const [lectureStep, setLectureStep] = useState(0); // "lecture" intro coachmark — 0 off, 1-3 slides, 4 collapsing into the FAB
   const lectureStepRef = useRef(0); // pins chrome visible while the intro plays
   useEffect(() => { lectureStepRef.current = lectureStep; }, [lectureStep]);
@@ -2320,11 +2320,11 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     setChatOpen(true);
   };
 
-  // Practice sheet "Ask AI" entry — arm circle mode or open chat once on mount.
+  // Practice sheet "Ask Scholar" entry — arm circle mode or open chat once on mount.
   useEffect(() => {
     let intro = null;
     try { intro = sessionStorage.getItem("sc_reader_intro"); sessionStorage.removeItem("sc_reader_intro"); } catch { /* storage unavailable */ }
-    // "circle" must NOT arm the tool — the user has to tap Ask AI themselves.
+    // "circle" must NOT arm the tool — the user has to tap Ask Scholar themselves.
     // We just nudge them toward it with a hint pill + a pulse on the button.
     if (intro === "circle") {
       setAskNudge(true);
@@ -2341,7 +2341,7 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
     else if (intro === "chat") openChatDirect();
     else if (intro === "lecture") {
       // Practice sheet "Smart Lecture" — coachmark intro: three slides talk
-      // up Page Tutor, Ask AI and Circle to Ask, then the card collapses
+      // up Page Tutor, Ask Scholar and Circle to Ask, then the card collapses
       // into the study FAB so the student learns where the tools live.
       const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
       if (!reduce) setLectureStep(1);
@@ -2352,7 +2352,7 @@ export default function PdfReader({ fileUrl, title, initialFullscreen = false, o
 
   // Smart Lecture coachmark — tap-driven: slides 1-3 wait for the reader
   // (the card is its own Next button), only the collapse auto-times.
-  // The Ask AI nudge fires when the Circle-to-Ask slide appears so the
+  // The Ask Scholar nudge fires when the Circle-to-Ask slide appears so the
   // button pulses while the card describes it — and stays after.
   useEffect(() => {
     if (!lectureStep) return;
@@ -5303,7 +5303,7 @@ Passage:
             </div>
             {definePop.loading && <div style={{ fontSize: 12, color: T.muted, padding: "8px 0" }}>Looking up…</div>}
             {!definePop.loading && !definePop.data && (
-              <div style={{ fontSize: 12, color: T.muted, padding: "8px 0" }}>No dictionary entry — try Ask AI below.</div>
+              <div style={{ fontSize: 12, color: T.muted, padding: "8px 0" }}>No dictionary entry — try Ask Scholar below.</div>
             )}
             {!definePop.loading && definePop.data?.[0]?.meanings?.slice(0, 2).map((m, i) => (
               <div key={i} style={{ marginTop: 6 }}>
@@ -5315,7 +5315,7 @@ Passage:
               style={{ ...s.selPopBtn, marginTop: 8, width: "100%" }}
               onClick={() => { setDefinePop(null); askAboutSelection("Define this term precisely and simply, with one concrete example:"); }}
             >
-              ✨ Ask AI for more
+              ✨ Ask Scholar for more
             </button>
           </PopCard>
         </>
@@ -5420,7 +5420,7 @@ Passage:
             {markMenu.mark.text && (
               <>
                 <button style={s.selMenuItem} onClick={() => { quizFromText(markMenu.mark.text, markMenu.mark.page); }}>❓ Make quiz question</button>
-                <button style={s.selMenuItem} onClick={() => { pendingSelRef.current = { page: markMenu.mark.page, text: markMenu.mark.text, rects: markMenu.mark.rects }; askAboutSelection("Explain this passage clearly and concisely — under 100 words:"); setMarkMenu(null); }}>✨ Ask AI</button>
+                <button style={s.selMenuItem} onClick={() => { pendingSelRef.current = { page: markMenu.mark.page, text: markMenu.mark.text, rects: markMenu.mark.rects }; askAboutSelection("Explain this passage clearly and concisely — under 100 words:"); setMarkMenu(null); }}>✨ Ask Scholar</button>
               </>
             )}
             <button style={{ ...s.selMenuItem, color: "#e35d6a" }} onClick={() => { removeMark(markMenu.mark.page, markMenu.mark.id); setMarkMenu(null); }}>
@@ -6525,7 +6525,7 @@ Passage:
               boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
             }}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="7" strokeDasharray="3.2 3.2"/></svg>
-              Tap <b style={{ color: "#8fb8ff" }}>Ask AI</b> below, then circle anything on the page
+              Tap <b style={{ color: "#8fb8ff" }}>Ask Scholar</b> below, then circle anything on the page
             </div>
           )}
 
@@ -6592,10 +6592,10 @@ Passage:
                   }}
                   className={askNudge ? "pdf-ask-pulse" : undefined}
                   onClick={() => toggleTool("circle")}
-                  title="Circle to Ask AI"
+                  title="Circle to Ask Scholar"
                 >
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="7" strokeDasharray="3.2 3.2"/></svg>
-                  Ask AI
+                  Ask Scholar
                 </button>
               </div>
             </div>
@@ -6640,7 +6640,7 @@ Passage:
                   </>
                 ) : lectureStep === 2 ? (
                   <>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: T.text }}>💬 Ask AI anything</div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: T.text }}>💬 Ask Scholar anything</div>
                     <div style={{ fontSize: 11.5, lineHeight: 1.45, color: T.muted, marginTop: 3 }}>
                       Chat about the page as you read — definitions, examples, quick quizzes.
                     </div>
@@ -6649,7 +6649,7 @@ Passage:
                   <>
                     <div style={{ fontSize: 13, fontWeight: 800, color: T.text }}>⭕ Circle to Ask</div>
                     <div style={{ fontSize: 11.5, lineHeight: 1.45, color: T.muted, marginTop: 3 }}>
-                      Draw a circle around anything confusing for an instant answer — the Ask AI button is pulsing right now.
+                      Draw a circle around anything confusing for an instant answer — the Ask Scholar button is pulsing right now.
                     </div>
                   </>
                 )}

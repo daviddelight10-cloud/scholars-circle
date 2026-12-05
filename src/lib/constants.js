@@ -46,7 +46,7 @@ export const TEST_USERS = [
 
 export const FREE_TIER_LIMITS = {
   trialDays: 2,                      // full-access trial window
-  aiTutorDaily: 5,                   // AI Tutor messages per day (post-trial)
+  aiTutorDaily: 5,                   // Scholar messages per day (post-trial)
   summariesTotal: 5,                 // lifetime AI summaries (post-trial)
   mcqGensTotal: 5,                   // lifetime Practice Questions generations (post-trial)
   guidedStudiesTotal: 2,             // lifetime guided study sessions (post-trial)
@@ -58,7 +58,7 @@ export const FREE_TIER_ACHIEVEMENTS = [
   { id: "trial_explorer", icon: "🗺️", label: "Trial Explorer", desc: "Visit 5 different tabs", check: (p) => p.tabsVisited.size >= 5 },
   { id: "feature_tester", icon: "🧪", label: "Feature Tester", desc: "Try 3 different features", check: (p) => p.featuresTried.size >= 3 },
   { id: "quiz_master", icon: "📝", label: "Quiz Master", desc: "Complete 3 practice sessions", check: (p, u) => u.practiceQuestions >= 3 },
-  { id: "ai_curious", icon: "🤖", label: "AI Curious", desc: "Use AI Tutor once", check: (p, u) => u.aiMessages >= 1 },
+  { id: "ai_curious", icon: "🤖", label: "AI Curious", desc: "Use Scholar once", check: (p, u) => u.aiMessages >= 1 },
   { id: "timetable_planner", icon: "📅", label: "Timetable Planner", desc: "Add 2 timetable slots", check: (p, u) => u.timetableSlots >= 2 },
   { id: "note_taker", icon: "📝", label: "Note Taker", desc: "Create a note", check: (p) => p.featuresTried.has("notes") },
   { id: "flashcard_flipper", icon: "🔄", label: "Flashcard Flipper", desc: "Review 5 flashcards", check: (p, u) => u.flashcardReviews >= 5 },
@@ -82,7 +82,7 @@ export const LECTURER_ALLOWED_TABS = [...LECTURER_NAV_TABS, "voice-tutor", "disc
 export const LECTURER_HOME_TAB = "research-hub";
 
 export const TAB_LABELS = {
-  today: "🏠 Home", dashboard: "🏠 Home", aitutor: "🤖 AI Tutor",
+  today: "🏠 Home", dashboard: "🏠 Home", aitutor: "🤖 Scholar",
   analytics: "📊 Progress", classroom: "🏫 Classroom",
   outline: "📋 Course Outline", keys: "🔑 Keys", invites: "✉️ Invites", admin: "⚙️ Admin",
   flashcards: "🃏 Flashcards", lecturers: "👨‍⚕️ Clinicians",

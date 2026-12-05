@@ -2005,7 +2005,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
 
             {!pastEntry && explain.show && (
               <div className="explain-box show">
-                <span className="explain-label">✨ AI Tutor</span>
+                <span className="explain-label">✨ Scholar</span>
                 <div className="explain-thread" ref={explainThreadRef}>
                   {explain.thread.map((m, i) => (
                     <div key={i} className={`explain-msg ${m.role}`}>{m.text}</div>
@@ -2069,7 +2069,7 @@ export default function StreakSurvival({ resource, items, mode: forcedMode, snap
                       onClick={() => { setPastIdx(prevCount - 1); setCardAnim('q-enter'); }}
                       aria-label="See previous questions">‹</button>
                   )}
-                  <button type="button" className="btn-explain" onClick={handleExplain} disabled={explain.loading}>✨ Ask AI</button>
+                  <button type="button" className="btn-explain" onClick={handleExplain} disabled={explain.loading}>✨ Ask Scholar</button>
                   <button type="button" className="btn-continue" onClick={screen === 'review' ? handleReviewNext : handleContinue}>
                     {screen === 'review' ? 'Next →' : 'Continue →'}
                   </button>
